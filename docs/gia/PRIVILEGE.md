@@ -10,6 +10,7 @@ Not yet measured on live installs (see PROGRESS.md, "Not verified").
 `start_hbbs_sync_async()` (src/hbbs_http/sync.rs), a current-thread Tokio runtime on its own
 thread that POSTs `/api/heartbeat` every 15 s (3 s while connections are active). So the
 heartbeat (and the `gia_mgmt` key in its reply) always arrives in the `--server` process.
+Exception with `gia_mgmt` on headless Linux: see "Headless Linux" below.
 
 ## Per OS
 
@@ -67,6 +68,47 @@ Known limits (documented, not fixed):
   plain text, including `script.run` content, before handing them on. It cannot alter or
   forge them, but it can read or drop them. Do not put secrets in scripts.
 - If the root service is not running (portable runs), there is no agent.
+
+## Headless Linux (no `--server`)
+
+Found live (2026-12-07, Ubuntu 24.04 server, no display manager): after a reboot with nobody
+logged in only the root `--service` runs. The service spawns `--server` only for a logind
+session, so no heartbeat was sent and queued jobs never arrived (telemetry still flowed,
+the agent posts it itself). An SSH login created a session, `--server` started, the job ran.
+
+Fix (feature `gia_mgmt`, Linux only; `src/gia_mgmt/headless.rs`, rules in
+`libs/gia_mgmt/src/headless.rs`): the root service sends the heartbeat itself while no
+`--server` runs.
+
+- Same as `hbbs_http::sync`: URL (`<api>/api/heartbeat`, nothing for public/empty API
+  servers, nothing while `stop-service`), body `id, uuid, ver, modified_at` (no `conns`; the
+  service has no connections), 15 s interval, HTTP through `crate::post_request` (same
+  proxy, TLS and TCP-proxy fallback). Sysinfo: uploaded on the first own heartbeat, again
+  when the reply carries `sysinfo` or the username changes, retried after 120 s on failure;
+  body = `crate::get_sysinfo()` plus the same preset fields sync.rs adds.
+- The reply's `gia_mgmt` goes into the agent's control-thread channel, the same thread that
+  drains the spool. `strategy`, `disconnect` and `modified_at` are ignored, and
+  `strategy_timestamp` is never written, so `--server` still applies a pending strategy
+  when it starts.
+- Liveness signal: every 3 s the service scans `/proc` for a process whose argv[1] is
+  `--server` and that descends from the service's own pid (directly, or through the
+  `sudo`/`env` that `run_as_user` uses). Only the service spawns those, so a local user
+  cannot fake one to silence the service. Every such process runs the client's heartbeat
+  loop. No marker file, no new upstream hook.
+- Hand-over: while such a process is alive the service sends nothing. It resumes only after
+  none was seen for 2 intervals (30 s), so a `--server` restart (display change, session
+  switch) does not let it slip in. The same 30 s grace applies after the service starts,
+  because it spawns `--server` right after starting the agent.
+- Overlap: the only window is a `--server` started just after the service sent (its first
+  heartbeat follows about 3 s later). The console may then put the same job into both
+  replies. That cannot execute it twice: both replies are handled one after the other on the
+  single agent thread, and a job id is recorded in the persistent seen set (saved to disk
+  before the job starts; not run if the save fails) before the next reply is looked at. A
+  repeat only re-sends the job's latest report.
+
+Known limits: a strategy pushed while the machine is headless is applied only once
+`--server` runs. The fast-poll hint is not honoured by the service heartbeat either (same
+fixed 15 s as the client). Windows and macOS are unchanged (`#[cfg(target_os = "linux")]`).
 
 ## macOS as root vs. the unprivileged test run
 

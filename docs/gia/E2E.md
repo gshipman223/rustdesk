@@ -559,6 +559,30 @@ sudo ./gia-mgmt-agent-macos-arm64 --api http://127.0.0.1:18480 --id 900000005 \
 # 4. cleanup: sudo rm -rf /var/root/gia-mgmt-test /var/log/gia-rd-mgmt.log
 ```
 
+## 6. Headless Linux: the real client `--service` with no session (device 502325109)
+
+First run of the real client with `--features gia_mgmt` (2026-12-07). Built in docker
+`rust:1.81` linux/arm64 from this branch: `cargo build --locked --bin rustdesk --features
+gia_mgmt,linux-pkg-config`, `GIA_MGMT_PUBKEY` = the staging key, codec libs from Debian
+(`libvpx-dev libaom-dev libyuv-dev libopus-dev`; Debian ships no `libyuv.pc`, so a
+hand-written one was put on `PKG_CONFIG_PATH`). Debug build, sciter UI (not flutter).
+Run as `/usr/bin/rustdesk --service` (systemd unit, root) in a privileged debian:12
+container with systemd as PID 1 and no logind session. Root `RustDesk2.toml` options:
+`custom-rendezvous-server = host.docker.internal`, `api-server = http://host.docker.internal:18480`.
+
+| phase | observed |
+|---|---|
+| boot, no session | `gia_mgmt agent started`; 30 s later `no --server running, the service sends the heartbeat`, `sysinfo updated by the service` (device created), `enrolled`. Jobs `agent.ping` and `script.run` (`uid=0`) delivered by the service heartbeat and `succeeded`. strace over 46 s: service 2 `POST /api/heartbeat`. |
+| SSH login (logind session 1000 `gia`) | service spawned `sudo -E XDG_RUNTIME_DIR=/run/user/1000 -u gia /usr/bin/rustdesk --server`; 3 s later `--server is running, the service stops its heartbeat`. strace over 50 s: service 0, `--server` 3 heartbeats. A `script.run` queued now came through `--server` -> spool -> root agent, `uid=0`, `succeeded` (first run of the spool hand-off in the real client). |
+| logout | `--server` stopped at 18:48:54Z, service resumed at 18:49:25Z (grace 2 x 15 s) with a fresh sysinfo upload; the next `script.run` was delivered by the service, `succeeded`. |
+
+Test-setup artifact, not from this change: on the first login the user `--server` did not
+get "sync config from root" in time, generated its own id and pushed its empty config to
+root ("config updated, sync to root"), which erased the hand-written `api-server` in root's
+config. The run above was repeated with the same options and `RustDesk.toml` in both
+configs; on that login `sync config from root` happened normally. A real install configures
+the server through the installer/custom client, so this did not occur on the live Ubuntu box.
+
 ## Binaries used last
 
 `~/code/gia-mgmt/dist-agent/SHA256SUMS` (code as of 5d21a991f):

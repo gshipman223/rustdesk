@@ -25,5 +25,7 @@ New files (no upstream counterpart): `src/gia_mgmt/mod.rs` (glue),
   `UnimplementedError`, which the widget catches. No `flutter_rust_bridge` change: the
   existing `mainGetCommon` FFI is reused, so no codegen is needed.
 - Feature on: the heartbeat loop gains one non-blocking call per reply; the macOS/Linux
-  root service gains one thread at start; the Windows `--server` gains one thread on first
+  root service gains one thread at start (Linux: two, the second is the headless heartbeat,
+  `src/gia_mgmt/headless.rs`, started from the existing `start_os_service` hook; no new
+  upstream edit); the Windows `--server` gains one thread on first
   heartbeat when elevated. The `--server` process never runs jobs on macOS/Linux.

@@ -36,6 +36,15 @@ Branch `gia-mgmt`. Wire contract: `mgmt-protocol.md` (incl. §9). Deviations/pro
     `cryptography`), used for the end-to-end runs below.
 - Client glue `src/gia_mgmt/mod.rs` + hooks (UPSTREAM-EDITS.md): Windows agent in the
   SYSTEM `--server`; macOS/Linux agent in the root service fed through the spool.
+- Headless Linux (2026-12-07, live finding on Ubuntu 24.04 server): with nobody logged in
+  only the root `--service` runs, no `--server`, so no heartbeat and no job delivery. The
+  root service now sends the heartbeat itself while no `--server` descending from it is
+  alive (`/proc` scan every 3 s, resumes 30 s after the last one is gone, 30 s grace at
+  start), feeding `gia_mgmt` into the agent thread; sysinfo on request. Linux only, no
+  upstream file touched. Design and overlap argument: PRIVILEGE.md "Headless Linux".
+  Tests: 3 unit tests (`headless.rs`); full crate `cargo check`/`clippy --features
+  gia_mgmt,linux-pkg-config` on linux/arm64 (docker `rust:1.81`), stock check too; real
+  client binary run headless -> login -> logout against staging (E2E.md section 6).
 - About dialog line "Managed by GIA Consulting" + link to the exact source commit
   (`build.rs` records `git rev-parse HEAD`, override with `GIA_MGMT_SOURCE_COMMIT`).
 
@@ -123,7 +132,10 @@ Not signed/notarised. Docker build caches are deleted after each build to save d
 
 ## Not verified / known gaps
 
-- The full client with `--features gia_mgmt` has NOT been compiled: that needs vcpkg
+- Update 2026-12-07: the full client (`--features gia_mgmt,linux-pkg-config`, no flutter)
+  now compiles, passes clippy without findings in the glue, and ran on Linux arm64 (E2E.md
+  section 6). Still not compiled with `flutter`, nor for Windows/macOS. Earlier note:
+- The full client with `--features gia_mgmt` had NOT been compiled: that needs vcpkg
   native libs (not installed here) and disk was 16-20 GB. Instead `src/gia_mgmt/mod.rs` was
   type-checked (no errors, no warnings) for aarch64-apple-darwin, x86_64-pc-windows-gnu and
   x86_64-unknown-linux-gnu in a throwaway harness (/tmp/gia-glue-check) that stubs the five
