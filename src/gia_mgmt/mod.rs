@@ -3,6 +3,9 @@
 //! All logic lives in `libs/gia_mgmt`; this file only wires it to the client's config, HTTP
 //! client and processes. Where the agent runs on each OS: docs/gia/PRIVILEGE.md.
 
+#[cfg(target_os = "linux")]
+mod headless;
+
 use ::gia_mgmt::{
     envelope::PublicKeys,
     exec::SystemExecutor,
@@ -189,7 +192,11 @@ pub fn start_service_agent() {
             log::error!("gia_mgmt: cannot create {}: {e}", dir.display());
             return None;
         }
-        start_agent(Some(dir))
+        let tx = start_agent(Some(dir))?;
+        // Headless Linux: no --server, no heartbeat; the service sends it meanwhile.
+        #[cfg(target_os = "linux")]
+        headless::start(tx.clone());
+        Some(tx)
     });
 }
 

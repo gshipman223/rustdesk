@@ -9,6 +9,8 @@ pub mod argv;
 pub mod audit;
 pub mod envelope;
 pub mod exec;
+#[cfg(any(target_os = "linux", test))]
+pub mod headless;
 pub mod params;
 pub mod report;
 pub mod runner;
