@@ -491,7 +491,8 @@ impl Agent {
 }
 
 /// A job that was mid-flight when the agent stopped gets a terminal state: power actions
-/// that were followed by a reboot succeeded, anything else was interrupted.
+/// followed by a reboot succeeded, as did a logoff (ending the session restarts the
+/// Windows `--server` the agent lives in); anything else was interrupted.
 fn mark_interrupted(state: &mut State, boot_time: i64, now: i64) {
     for seen in state.seen.values_mut() {
         let Some(last) = seen.last.as_mut() else { continue };
@@ -503,6 +504,10 @@ fn mark_interrupted(state: &mut State, boot_time: i64, now: i64) {
             last.state = JobState::Succeeded;
             last.reason = None;
             last.output = Some("the device restarted after the command".into());
+        } else if seen.action == "session.logoff" && started > 0 {
+            last.state = JobState::Succeeded;
+            last.reason = None;
+            last.output = Some("the agent restarted after the logoff".into());
         } else {
             last.state = JobState::Failed;
             last.reason = Some("interrupted".into());
@@ -746,8 +751,11 @@ mod tests {
         };
         st.seen.insert(J1.into(), SeenJob { expires_at: 0, action: "power.restart".into(), last: Some(running.clone()), delivered: true });
         running.job_id = J2.into();
-        st.seen.insert(J2.into(), SeenJob { expires_at: 0, action: "script.run".into(), last: Some(running), delivered: true });
+        st.seen.insert(J2.into(), SeenJob { expires_at: 0, action: "script.run".into(), last: Some(running.clone()), delivered: true });
+        running.job_id = "01JF8000000000000000000003".into();
+        st.seen.insert(running.job_id.clone(), SeenJob { expires_at: 0, action: "session.logoff".into(), last: Some(running), delivered: true });
         mark_interrupted(&mut st, 200, 300);
+        assert_eq!(st.seen["01JF8000000000000000000003"].last.as_ref().unwrap().state, JobState::Succeeded);
         assert_eq!(st.seen[J1].last.as_ref().unwrap().state, JobState::Succeeded);
         let j2 = st.seen[J2].last.as_ref().unwrap();
         assert_eq!((j2.state, j2.reason.as_deref()), (JobState::Failed, Some("interrupted")));

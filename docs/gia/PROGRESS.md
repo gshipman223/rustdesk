@@ -11,7 +11,11 @@ Branch `gia-mgmt`. Wire contract: `mgmt-protocol.md` (incl. §9). Deviations/pro
     (comma-separated `GIA_MGMT_PUBKEY`).
   - `params`: every §6 action, strict validation (see PROTOCOL-NOTES 7).
   - `argv`: fixed argv per OS (pure, tested on any host); `exec`: no shell, timeout kills the
-    process group (Unix) / tree (Windows), output capped to the last 64 KiB.
+    process group (Unix) / tree (Windows), output capped to the last 64 KiB. Design choice:
+    one `Executor` trait with a single `SystemExecutor` whose few OS differences are `cfg`
+    blocks (raw_arg + CREATE_NO_WINDOW + taskkill on Windows, process groups on Unix); the
+    per-OS behaviour lives in the pure `argv` builders keyed by `Os`, so every OS's command
+    lines are unit-tested on every host. Tests use mock executors.
   - `agent`: enrolment with nonce, §9 re-delivery, persistent seen set, received ->
     running/downloading/verifying/installing -> terminal, worker thread per job, installs
     serialised, retries of undelivered reports, interrupted-job recovery, pause (inline,

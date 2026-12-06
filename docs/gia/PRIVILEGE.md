@@ -58,6 +58,11 @@ answers `already_enrolled`. Symlinks, non-regular and oversized (>16 MiB) files 
 unread (`O_NOFOLLOW`); at most 20 files are processed per drain.
 
 Known limits (documented, not fixed):
+- Windows: the service relaunches `--server` (and with it the agent) when the console
+  session changes (logon, logoff, fast user switching). A job running at that moment is
+  reported `failed` / `interrupted` after the restart, although a child it started (e.g.
+  msiexec) may still finish. `session.logoff` is reported `succeeded` in that case, since
+  the restart is its expected effect. Avoid scheduling installs while users log on/off.
 - On macOS/Linux the logged-in user's `--server` process receives the job payloads in
   plain text, including `script.run` content, before handing them on. It cannot alter or
   forge them, but it can read or drop them. Do not put secrets in scripts.
