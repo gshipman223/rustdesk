@@ -68,6 +68,23 @@ Known limits (documented, not fixed):
   forge them, but it can read or drop them. Do not put secrets in scripts.
 - If the root service is not running (portable runs), there is no agent.
 
+## macOS as root vs. the unprivileged test run
+
+Only the unprivileged path was run on macOS (E2E.md section 1; section 5 lists the manual
+root steps). In the real client the agent runs as root in the `service` LaunchDaemon; as root:
+- audit goes to `/var/log/gia-rd-mgmt.log` (unprivileged: falls back to the state dir);
+- `user.message` runs `launchctl asuser <console uid> /usr/bin/sudo -n -u #<uid> -- osascript ...`
+  so the dialog appears in the console user's GUI session as that user (unprivileged: plain
+  osascript in the caller's own session);
+- `script.run` with `run_as: user` drops to the console user via sudo from a `/tmp` directory
+  chowned to them; `run_as: system` (default) runs as root;
+- `pkgmgr` brew runs as the Homebrew prefix owner (`sudo -n -H -u <owner>`; brew refuses root);
+- installers (`installer -pkg`, dmg + `ditto` into /Applications), `launchctl kickstart/kill
+  system/<label>`, `launchctl bootout user/<uid>` (logoff) and `/sbin/shutdown` need root and
+  fail with permission errors in the unprivileged run;
+- telemetry `elevated: true`, `agent_user: root`; MACs come from `networksetup` either way
+  (getifaddrs is redacted for unprivileged processes on macOS 27 and misread by default-net).
+
 ## Reported privilege
 
 Telemetry `elevated` is `geteuid() == 0` on Unix and the process token's elevation (or

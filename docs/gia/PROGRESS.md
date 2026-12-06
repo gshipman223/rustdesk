@@ -42,13 +42,14 @@ Branch `gia-mgmt`. Wire contract: `mgmt-protocol.md` (incl. §9). Deviations/pro
 ## Tests
 
 `CARGO_TARGET_DIR=~/code/gia-mgmt/target cargo test -p gia_mgmt --features standalone`:
-65 tests, < 1 s. Covers: repo + console vector files (and an independent regeneration of
+66 tests, < 1 s. Covers: repo + console vector files (and an independent regeneration of
 all 7 envelopes from the seed), bad sig, tampered payload, unknown kid, replay (incl. §9
 re-delivery and state loss), expiry/not-yet-valid boundaries, wrong device, bad version,
 every action's accept/reject cases incl. injection strings (`svc; rm -rf /`, `$(id)`, `-rf`,
 `../..`, NUL, newline), argv per OS, output capping, timeouts, state perms 0600/0700, single
 instance lock, WoL packet bytes and loopback send, sha256/size mismatch refusal (nothing
-executed), 3010/1641 -> reboot_required, pause ordering, report retry, spool symlink safety.
+executed), 3010/1641 -> reboot_required, pause ordering, report retry, spool symlink safety,
+critical-process refusal, restart-recovery audit, macOS hardware-port MAC parsing.
 
 End-to-end (macOS arm64, unprivileged, mock console): enrol, 18 jobs over two runs: ping,
 status.refresh, wol, zsh script (exit 3 -> failed/exit_code), file.push ok and with a bad
@@ -76,21 +77,49 @@ Against the real staging console (`gia-mgmt-stg`, 127.0.0.1:18480, jobs created 
 - Console observations: CONSOLE-ISSUES.md (tampered known job raises no security event;
   `users[].since` null -> 0). No interop break on the console side.
 
+## Staging E2E, round 2 (2026-12-06): Windows and real systemd — see E2E.md 3-5
+
+- Windows 11 Pro VM (giard-win-build) as SYSTEM via a scheduled task, device 900000003: enrol,
+  telemetry (elevated, SYSTEM, disk, MAC, pending_reboot correct), 45 jobs. Pass: ping,
+  status.refresh, proc.list, proc.kill, svc.list, svc.control (Spooler restart, W32Time
+  start/stop, unknown service fails cleanly), logs.query system/application/security,
+  software.list (detects MSI product code), net.info, script.run powershell + cmd (as
+  SYSTEM), file.push, file.pull, wol.send, tampered job rejected, pause/unpause,
+  power.restart/shutdown with delay 600 (real shutdown.exe, aborted with `shutdown /a`),
+  software.install msi (7-Zip) + uninstall by product code, exe `/S` + uninstall_cmd,
+  1641 -> reboot_required, winget install/uninstall 7zip.7zip; user.message / lock / logoff
+  -> `no_user` (nobody logged on). One real restart (msiexec `REBOOT=Force` overrode
+  `/norestart`): agent resumed at boot, no re-run, boot_time moved. Everything removed after.
+- Linux aarch64 under systemd (privileged container), device 900000004: agent as a systemd
+  unit; svc.list/svc.control on a dummy unit, journal logs, wall, lock + logoff of a real
+  logind session, .deb install/uninstall, apt hello, WoL, real `shutdown -r now` /
+  `shutdown -h now` (container restarted; agent back, no replay; job ends
+  `failed/interrupted` because a container keeps the host boot time), delayed restart
+  reported then cancelled with `shutdown -c`.
+- macOS root: not run (sudo needs a password); differences in PRIVILEGE.md, manual steps in
+  E2E.md section 5.
+- Agent bugs fixed: proc.kill could target critical processes (lsass reached
+  TerminateProcess); message/lock reported success with nobody logged in; LockWorkStation
+  from session 0 failed with access denied (now `no_user` when no session); winget under
+  SYSTEM failed on the msstore source (now `--source winget`).
+- Staging note: `php artisan` broke in `gia-mgmt-stg` (stale single-file bind mount of
+  bootstrap/providers.php); worked around with `e2e/gia-artisan.php`, see CONSOLE-ISSUES 3.
+
 ## Builds
 
-`~/code/gia-mgmt/dist-agent/` (outside the repo), all three rebuilt from 6f3a35c90 with
-`--release -p gia_mgmt --features standalone`; Linux/Windows in docker `rust:1.81`
-(linux/amd64, mingw-w64 for Windows) via `dist-agent/build-cross.sh`:
+`~/code/gia-mgmt/dist-agent/` (outside the repo), code as of 5d21a991f,
+`--release -p gia_mgmt --features standalone`. Linux x86_64 / Windows: docker `rust:1.81`
+linux/amd64 + mingw (`build-cross.sh`); Linux aarch64: docker `rust:1.81` linux/arm64
+(`build-arm64.sh`); macOS arm64: native.
 
 ```
-2e566191efda0ca9249162531dc96c987d4b9d9426b2ea00a2982c0d81223b90  gia-mgmt-agent-linux-x86_64
-e6b1cf70bdda63e9ce885dabb25c1c0ee42a8c7a0f4d66ab58aee5f73eb62d1e  gia-mgmt-agent-macos-arm64
-2c1514bebb588fd68a8d569e3a18cf41a7a7c8f128cfd4798f11ed848f17f004  gia-mgmt-agent-windows-x86_64.exe
+02491402295da6603073048f747e7fd2491a9d323e99e10169930859594a94dd  gia-mgmt-agent-linux-aarch64
+b7e09cc91aa6eb78c6bc0e04a7a1e56a24f3382a7a29be0ab60f38ee51cfecc3  gia-mgmt-agent-linux-x86_64
+a5ba5cfbadfa4ffbea7d2e9b4ec71cea7e6e1df52aa291e00a6a8dc70080e784  gia-mgmt-agent-macos-arm64
+df1063ca085995588a6af505d186c709924bbfba0d27eb976f8909ed46557931  gia-mgmt-agent-windows-x86_64.exe
 ```
 
-Linux: ELF x86-64, glibc (bookworm), 3.0 MB. Windows: PE32+ console, 2.8 MB. macOS: arm64,
-2.3 MB. Not signed/notarised. The docker build caches (`target/docker-x86_64`, volume
-`gia-cargo-registry`) were deleted afterwards to save disk; the next cross-build refetches.
+Not signed/notarised. Docker build caches are deleted after each build to save disk.
 
 ## Not verified / known gaps
 
@@ -103,9 +132,10 @@ Linux: ELF x86-64, glibc (bookworm), 3.0 MB. Windows: PE32+ console, 2.8 MB. mac
   `hbbs_http::create_http_client_with_url`, `is_public`, `encode64`). The hook lines in
   upstream files are not compiled. First thing on a build host:
   `cargo check --features gia_mgmt` (and with `flutter`).
-- No Windows run at all, and no macOS root run: msg.exe, msi/exe/pkg/dmg installers,
-  winget/choco/brew, real power/lock/logoff and the spool hand-off are covered only by argv
-  tests. Linux root ran in a container without systemd (see above).
+- No macOS root run (pkg/dmg installers, brew, launchctl, real power/logoff, dialogs as
+  root); no Windows run with a logged-on user (msg.exe delivery, LockWorkStation, logoff of
+  a real session); no choco/dnf/rpm; the spool hand-off and the agent inside the real client
+  (`--features gia_mgmt`) are untested.
 
 ## Binaries (`~/code/gia-mgmt/dist-agent/`, not committed; SHA256SUMS alongside)
 
@@ -123,8 +153,9 @@ Linux: ELF x86-64, glibc (bookworm), 3.0 MB. Windows: PE32+ console, 2.8 MB. mac
 
 1. On a build host with vcpkg: `cargo check --features gia_mgmt` and
    `--features gia_mgmt,flutter`; fix anything the hook lines reveal.
-2. Run the binaries as root/SYSTEM on test VMs (Windows 11, macOS, a systemd Linux) against
-   the staging console: power with countdown, lock, logoff, msg.exe, installs of every
-   kind, winget/choco/brew/dnf, the macOS/Linux spool hand-off inside the real client.
-3. Console side: accept the `paused` reason and the `poll` hint (PROTOCOL-NOTES 2, 3), or
+2. macOS as root on a test Mac (E2E.md section 5), and Windows with a user logged on
+   (msg.exe, lock, logoff, power countdown), against the staging console.
+3. The real client with `--features gia_mgmt` on each OS: SYSTEM `--server` agent on
+   Windows, spool hand-off to the root service on macOS/Linux.
+4. Console side: accept the `paused` reason and the `poll` hint (PROTOCOL-NOTES 2, 3), or
    tell the agent side to drop them.

@@ -441,14 +441,134 @@ Not covered on Windows: a logged-on user (msg.exe delivery, LockWorkStation, log
 session, power countdown with user_notified), choco (not installed), the agent inside the real
 client's SYSTEM `--server` (this run used the standalone binary in session 0).
 
+## 4. Linux aarch64 under real systemd (privileged container, device 900000004)
+
+No Linux VM was available, so: a `debian:12` image with `systemd systemd-sysv dbus iproute2
+procps` and `CMD /sbin/init` (`e2e/systemd/Dockerfile`), run natively (arm64) and privileged,
+with a Docker restart policy so a reboot/poweroff from inside comes back:
+
+```
+docker build -t gia-e2e-systemd:12 e2e/systemd
+docker run -d --name gia-e2e-systemd --hostname gia-e2e-systemd --restart always --privileged \
+  --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \
+  --add-host host.docker.internal:host-gateway gia-e2e-systemd:12
+$ ps -p 1 -o comm= ; systemctl is-system-running
+systemd
+running            (dbus, journald, logind, getty running)
+```
+
+New build `gia-mgmt-agent-linux-aarch64` (native `rust:1.81` linux/arm64,
+`dist-agent/build-arm64.sh`). Installed as a real unit `/etc/systemd/system/gia-mgmt-agent.service`
+(`ExecStart=/usr/local/sbin/gia-mgmt-agent --api http://host.docker.internal:18480 --id 900000004
+--uuid Z2lhLWUyZS1zeXN0ZW1kLTkwMDAwMDAwNA== --pubkey ... --state /var/lib/gia-rd-mgmt --interval 5`,
+`Restart=always`, `WantedBy=multi-user.target`) plus a dummy `gia-e2e-dummy.service`
+(`sh -c 'echo gia-e2e-dummy started; exec sleep infinity'`):
+
+```
+$ systemctl enable --now gia-e2e-dummy gia-mgmt-agent; journalctl -u gia-mgmt-agent -o cat
+INFO gia-mgmt-agent 0.1.0 id=900000004 api=http://host.docker.internal:18480 elevated=true audit=/var/log/gia-rd-mgmt.log
+INFO sysinfo updated
+INFO gia_mgmt: enrolled for management
+```
+
+A real logind session: `libpam-systemd` installed, user `e2euser`,
+`sleep 100000 | script -qfc "login -f e2euser" /dev/null` ->
+`who: e2euser pts/0`, `loginctl list-sessions: 2 1000 e2euser pts/0`, State=active.
+
+```
+112 agent.ping       succeeded res={"elevated":true,"agent_user":"root",...}
+113 status.refresh   succeeded
+114 svc.list         succeeded res={"services":[{"name":"apt-daily-upgrade.service","start":"static","state":"dead","display":"Daily apt upgrade and clean activities"},...
+115 svc.control gia-e2e-dummy.service restart  succeeded exit=0
+    runs ["/usr/bin/systemctl", "restart", "--", "gia-e2e-dummy.service"]
+116 logs.query journal unit=gia-e2e-dummy.service  succeeded
+    entries: {"source":"init.scope","message":"Stopped gia-e2e-dummy.service - GIA E2E dummy unit."},
+             {"source":"init.scope","message":"gia-e2e-dummy.service: Deactivated successfully."}, ...
+             {"source":"gia-e2e-dummy.service","message":"gia-e2e-dummy started"}, ...
+117 logs.query journal level=warning  succeeded  entries: {"level":"error","source":"init.scope","message":"pam_env(login:session): Unable to open env file: /etc/default/locale ..."}
+118 user.message     succeeded res={"shown":true}   (wall; e2euser logged in on pts/0)
+119 net.info         succeeded res={"dns":["192.168.65.7"],"nics":[{"mac":"f2:47:35:47:4d:f6","ipv4":["172.17.0.6"],...}],"routes":"default via 172.17.0.1 dev eth0 ..."}
+120 wol.send         succeeded res={"sent":1}
+121 software.install deb (package 4, gia-e2e-dummy_1.0_all.deb)  succeeded exit=0 (apt-get install -y <file>; dpkg -l: ii gia-e2e-dummy 1.0)
+122 session.lock     succeeded exit=0   (loginctl lock-sessions)
+123 session.logoff {user: e2euser}  succeeded exit=0   (loginctl terminate-user e2euser)
+    journal: "Stopped session-2.scope - Session 2 of User e2euser." "Removed session 2."; afterwards: No sessions.
+```
+
+Power, for real (PID 1 is systemd; the container stopping is the reboot):
+
+```
+124 power.restart {delay:0}   container StartedAt 12:44:51 -> 12:49:54, RestartCount 0 -> 1
+    reports: received, running, failed/interrupted (posted by the restarted agent)
+125 power.shutdown {delay:0}  container exited 0, Docker restarted it (RestartCount 2)
+    reports: received, running, failed/interrupted
+126 agent.ping after both     succeeded  (agent back via its unit, same token: no re-enrol)
+audit: {"action":"power.restart",...,"verdict":"accepted"} then {"...","verdict":"failed:interrupted"};
+the job ids appear once as accepted: no replay after either restart.
+127 power.restart {delay:120, message}  succeeded exit=0
+    runs ["/sbin/shutdown", "-r", "+2", "E2E delayed restart, will be cancelled"]
+    out=Reboot scheduled for Sun 2026-12-06 12:53:30 UTC, use 'shutdown -c' to cancel.
+    logind ScheduledShutdown "reboot" 1796561610572221 -> `shutdown -c` (exit 0) -> "" ; no restart after 130 s
+```
+
+Known limit (container only): with `delay 0`, systemd stops the agent before it can post
+`succeeded`, so the restarted agent's recovery decides. It counts a `power.*` job as succeeded
+only when `boot_time` moved past the job's start; a container shares the host kernel, so
+`boot_time` does not change and the job is reported `failed/interrupted`. On a real host (and on
+the Windows VM above) the boot time changes and the job is reported `succeeded`. Not changed:
+treating every interrupted power job as success would also hide an agent crash.
+
+```
+128 pkgmgr.install apt hello     succeeded exit=0
+129 pkgmgr.uninstall apt hello   succeeded exit=0
+130 software.uninstall deb pkg_id gia-e2e-dummy  succeeded exit=0   (dpkg -l: no packages found for either)
+```
+
+Container and image removed afterwards.
+
+## 5. Not run: macOS as root
+
+`sudo` on this Mac needs a password, so the root path was not run. What differs from the
+unprivileged run in section 1 (see PRIVILEGE.md, "macOS as root"), and the steps to run it by
+hand on a test Mac (not Gavin's working machine for the power steps):
+
+```
+# 1. staging reachable from the Mac (here: 127.0.0.1:18480); fresh state, root-owned
+sudo mkdir -p /var/root/gia-mgmt-test && sudo chmod 700 /var/root/gia-mgmt-test
+sudo ./gia-mgmt-agent-macos-arm64 --api http://127.0.0.1:18480 --id 900000005 \
+    --uuid "$(printf gia-e2e-macroot-900000005 | base64)" --pubkey "$(docker exec gia-mgmt-stg php artisan mgmt:pubkey | head -1)" \
+    --state /var/root/gia-mgmt-test --interval 5
+#    expect: elevated=true, audit=/var/log/gia-rd-mgmt.log, "enrolled for management";
+#    ls -l /var/log/gia-rd-mgmt.log -> -rw-r----- root
+# 2. queue (tinker, e2e/q.php) and check in mgmt_jobs:
+#    user.message      -> dialog appears in the console user's session (launchctl asuser <uid> sudo -u #<uid> osascript),
+#                         result shown:true; with nobody at the console: failed/no_user
+#    session.lock      -> /usr/bin/pmset displaysleepnow (locks only if "require password immediately" is on)
+#    software.install pkg (tiny signed .pkg) -> installer -pkg <file> -target / ; software.list shows the receipt
+#    software.install dmg (app in a .dmg)    -> hdiutil attach, ditto <App>.app /Applications/, detach
+#    software.uninstall pkg_id [+ app_path]  -> remove the .app bundle if given (symlinks refused), then pkgutil --forget
+#    pkgmgr.install brew <tiny formula>      -> runs as the Homebrew owner via sudo -n -H -u <owner> (brew refuses root)
+#    script.run zsh run_as user              -> runs as the console user from a /tmp dir chowned to them
+#    svc.control on a test LaunchDaemon      -> launchctl kickstart [-k] system/<label> / kill SIGTERM system/<label>
+#    proc.kill launchd (pid 1)               -> refused
+#    power.restart {delay:600}               -> /sbin/shutdown -r +10 <msg>; cancel: sudo killall shutdown
+#                                               (macOS shutdown has no -c)
+#    session.logoff                          -> launchctl bootout user/<uid>  (ends the user's GUI session!)
+# 3. spool hand-off (client build with --features gia_mgmt only): the root `service` creates
+#    /var/run/gia-rd-mgmt (drwx-wx-wt root); the user --server drops heartbeat replies there.
+# 4. cleanup: sudo rm -rf /var/root/gia-mgmt-test /var/log/gia-rd-mgmt.log
+```
+
 ## Binaries used last
 
-`~/code/gia-mgmt/dist-agent/SHA256SUMS` (all three rebuilt from the final commit of this run):
+`~/code/gia-mgmt/dist-agent/SHA256SUMS` (code as of 5d21a991f):
 
 ```
-2e566191efda0ca9249162531dc96c987d4b9d9426b2ea00a2982c0d81223b90  gia-mgmt-agent-linux-x86_64
-e6b1cf70bdda63e9ce885dabb25c1c0ee42a8c7a0f4d66ab58aee5f73eb62d1e  gia-mgmt-agent-macos-arm64
-2c1514bebb588fd68a8d569e3a18cf41a7a7c8f128cfd4798f11ed848f17f004  gia-mgmt-agent-windows-x86_64.exe
+02491402295da6603073048f747e7fd2491a9d323e99e10169930859594a94dd  gia-mgmt-agent-linux-aarch64
+b7e09cc91aa6eb78c6bc0e04a7a1e56a24f3382a7a29be0ab60f38ee51cfecc3  gia-mgmt-agent-linux-x86_64
+a5ba5cfbadfa4ffbea7d2e9b4ec71cea7e6e1df52aa291e00a6a8dc70080e784  gia-mgmt-agent-macos-arm64
+df1063ca085995588a6af505d186c709924bbfba0d27eb976f8909ed46557931  gia-mgmt-agent-windows-x86_64.exe
 ```
 
-The Windows binary has not been run (no Windows host in this session).
+The x86_64 Linux binary was last run (in section 2) before fixes 4-6; it shares their code
+with the aarch64 binary run in section 4.

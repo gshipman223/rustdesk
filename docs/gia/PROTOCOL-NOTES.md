@@ -65,3 +65,22 @@
    it never deletes loose files listed in the receipt. `user.message` on Windows uses
    `msg.exe`, absent on Home editions (`notify_failed`).
 10. **Unknown reply version.** A `gia_mgmt` object whose `v` is not 1 is ignored entirely.
+11. **Found in the staging E2E runs (E2E.md).**
+    - `no_user`: `user.message` and `session.lock` now fail with reason `no_user` when nobody
+      is logged in (`msg.exe *` and `wall` exit 0 with no audience, so "shown" was a lie).
+      (`no_user` is already in the list of note 6.)
+    - `proc.kill` refuses critical processes by name (Windows: System, Registry, smss, csrss,
+      wininit, winlogon, services, lsass, lsaiso, svchost, Memory Compression; Unix: init,
+      systemd, launchd, kernel_task), as well as pid <= 4 and the agent: reason `refused`.
+      The console could hide these from the kill button.
+    - `software.install` `args` can defeat the agent's `/norestart`: MSI `REBOOT=Force` under
+      `/qn` restarts the machine at once (exit 1641, reported `reboot_required` just before).
+      The console should warn on, or refuse, `REBOOT=Force` in package args.
+    - `logs.query` entry `time` is an epoch number on Linux (journal) but a string on Windows
+      (RFC 3339 from Get-WinEvent) and macOS (`log show` local time). The console renders both;
+      the contract should pick one (proposal: epoch seconds).
+    - Power with `delay: 0` on Linux usually stops the agent before it reports; the restarted
+      agent then reports `succeeded` if the boot time moved past the job start, otherwise
+      `failed/interrupted` (seen in a container, which shares the host's boot time).
+    - winget is always called with `--source winget`: the `msstore` source fails certificate
+      pinning for SYSTEM (0x8A15005E).
