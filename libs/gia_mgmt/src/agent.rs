@@ -79,12 +79,16 @@ impl Agent {
         let collector = Collector::new(cfg.os);
         let now = crate::now();
         state.prune(now);
-        mark_interrupted(&mut state, collector.boot_time(), now);
+        let closed = mark_interrupted(&mut state, collector.boot_time(), now);
         store.save(&state)?;
         let audit_path = cfg.audit_path.clone().unwrap_or_else(|| crate::audit::default_path(&cfg.state_dir));
+        let audit = AuditLog::new(audit_path);
+        for (job_id, action, verdict) in &closed {
+            audit.record(job_id, action, "", verdict, None);
+        }
         Ok(Self {
             inner: Arc::new(Inner {
-                audit: AuditLog::new(audit_path),
+                audit,
                 store,
                 state: Mutex::new(state),
                 collector,
@@ -493,8 +497,10 @@ impl Agent {
 /// A job that was mid-flight when the agent stopped gets a terminal state: power actions
 /// followed by a reboot succeeded, as did a logoff (ending the session restarts the
 /// Windows `--server` the agent lives in); anything else was interrupted.
-fn mark_interrupted(state: &mut State, boot_time: i64, now: i64) {
-    for seen in state.seen.values_mut() {
+/// Returns (job id, action, verdict) for the audit log.
+fn mark_interrupted(state: &mut State, boot_time: i64, now: i64) -> Vec<(String, String, String)> {
+    let mut closed = Vec::new();
+    for (job_id, seen) in state.seen.iter_mut() {
         let Some(last) = seen.last.as_mut() else { continue };
         if last.state.is_terminal() {
             continue;
@@ -516,7 +522,14 @@ fn mark_interrupted(state: &mut State, boot_time: i64, now: i64) {
         last.finished_at = Some(now);
         last.progress = None;
         seen.delivered = false;
+        let state = serde_json::to_value(last.state).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+        let verdict = match &last.reason {
+            Some(r) => format!("{state}:{r}"),
+            None => state,
+        };
+        closed.push((job_id.clone(), seen.action.clone(), verdict));
     }
+    closed
 }
 
 #[cfg(test)]
@@ -754,7 +767,9 @@ mod tests {
         st.seen.insert(J2.into(), SeenJob { expires_at: 0, action: "script.run".into(), last: Some(running.clone()), delivered: true });
         running.job_id = "01JF8000000000000000000003".into();
         st.seen.insert(running.job_id.clone(), SeenJob { expires_at: 0, action: "session.logoff".into(), last: Some(running), delivered: true });
-        mark_interrupted(&mut st, 200, 300);
+        let closed = mark_interrupted(&mut st, 200, 300);
+        assert_eq!(closed.len(), 3);
+        assert!(closed.contains(&(J2.to_owned(), "script.run".to_owned(), "failed:interrupted".to_owned())));
         assert_eq!(st.seen["01JF8000000000000000000003"].last.as_ref().unwrap().state, JobState::Succeeded);
         assert_eq!(st.seen[J1].last.as_ref().unwrap().state, JobState::Succeeded);
         let j2 = st.seen[J2].last.as_ref().unwrap();
