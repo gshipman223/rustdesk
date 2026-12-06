@@ -173,18 +173,17 @@ fn explorer_owners() -> Vec<LoggedInUser> {
 }
 
 pub fn nics() -> Vec<Value> {
+    #[allow(unused_mut)]
+    let mut list = default_net::get_interfaces();
     #[cfg(target_os = "macos")]
-    let link = macos_link_addrs();
-    default_net::get_interfaces()
-        .into_iter()
-        .map(|mut i| {
-            // default-net 0.14 reads the AF_LINK address at the wrong offset on macOS.
-            #[cfg(target_os = "macos")]
-            {
-                i.mac_addr = link.get(&i.name).map(|o| default_net::interface::MacAddr::new(*o));
-            }
-            i
-        })
+    {
+        // default-net 0.14 reads the AF_LINK address at the wrong offset on macOS.
+        let link = macos_link_addrs();
+        for i in &mut list {
+            i.mac_addr = link.get(&i.name).map(|o| default_net::interface::MacAddr::new(*o));
+        }
+    }
+    list.into_iter()
         .filter(|i| !matches!(i.if_type, default_net::interface::InterfaceType::Loopback))
         .filter(|i| i.name != "lo" && i.name != "lo0")
         // Keep interfaces with an address, or a burned-in MAC (an unplugged NIC still matters
