@@ -142,3 +142,16 @@ silent_args, uninstall recipe json, detect rule json, uploaded_by), `mgmt_script
 Package storage root is configurable: `MGMT_PACKAGE_PATH` (default `/data/mgmt/packages`).
 Signing key: `MGMT_SIGNING_KEY_PATH` (default `/data/mgmt/signing.key`, 0600, 64-byte sodium
 secret key, base64). Generate with `php artisan mgmt:keygen` (refuses to overwrite).
+
+## 9. Resolutions (v1.1, from PROTOCOL-NOTES.md, binding for both sides)
+- Seen job re-delivered: if a job_id is already in the seen-set and the signature is valid, the agent
+  does NOT report `rejected/replay`; it re-posts its latest known state for that job (e.g. `running`,
+  or the stored terminal report). `rejected/replay` is only used if the agent has no record of having
+  accepted the job (e.g. state file lost) AND the job id appears in the seen-set from a prior run.
+- Report precedence on the console: terminal states are final (a later non-terminal report for a
+  terminal job is ignored); among non-terminal reports last-write-wins by arrival; `progress` is
+  overwritten by each report. A `rejected` report never overrides a terminal success.
+- Enrolment loss: the enroll body carries `nonce` (32 random bytes, b64url) generated once and kept
+  in the agent state file. The console stores sha256(nonce) with the token. If an enroll arrives for a
+  device that already has a token AND the same nonce hash AND the token was created < 15 min ago and
+  never used, the console rotates (new token, returned once). Otherwise `already_enrolled`.
