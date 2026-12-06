@@ -57,20 +57,40 @@ net.info, logs.query unified, software.list, tampered (bad_signature), injection
 (bad_params), wrong device, pause/unpause with a job rejected `paused` in between, proc.kill
 of pid 1 refused. Telemetry posted with gateway, DNS, NICs, disks, users.
 
+## Staging E2E (real console, 2026-12-06) — see E2E.md
+
+Against the real staging console (`gia-mgmt-stg`, 127.0.0.1:18480, jobs created via its
+`JobService` in tinker, console files untouched):
+- macOS arm64 (this Mac, unprivileged, device 900000001): sysinfo introduction, enrolment,
+  telemetry, 11 jobs all `succeeded` (ping, status.refresh, user.message, proc.list,
+  svc.list, logs.query, software.list, net.info, zsh script "hi", file.push, wol.send) and a
+  tampered job `rejected/bad_signature`. No power/lock/logoff on this Mac.
+- Linux x86_64 in debian:12 as root (device 900000002): the above plus software.install of a
+  dummy .deb (installed, then software.uninstall), pkgmgr apt (real `hello` package and a
+  missing one, exit 100), proc.kill pid 1 refused, logoff `no_user`, remote and local pause,
+  kill-mid-job recovery (`failed/interrupted`), and power.restart/shutdown, session.lock and
+  svc.control against argv-recording stubs (no systemd in the container).
+- Agent bugs found and fixed: macOS MACs wrong in telemetry (default-net offset bug +
+  macOS 27 redaction; now from `networksetup`), missing program reported as exit 127
+  instead of `spawn_failed` (posix_spawn under emulation), restart recovery not audited.
+- Console observations: CONSOLE-ISSUES.md (tampered known job raises no security event;
+  `users[].since` null -> 0). No interop break on the console side.
+
 ## Builds
 
-`~/code/gia-mgmt/dist-agent/` (outside the repo), built from dad35b209 with
+`~/code/gia-mgmt/dist-agent/` (outside the repo), all three rebuilt from 6f3a35c90 with
 `--release -p gia_mgmt --features standalone`; Linux/Windows in docker `rust:1.81`
 (linux/amd64, mingw-w64 for Windows) via `dist-agent/build-cross.sh`:
 
 ```
-d1391aaf6ab0387d6aa8ea87f254eb6816c7ab3c60065dba3be1a0c2027abf33  gia-mgmt-agent-linux-x86_64
-8e61a36ab5442bb22cbeac80802727de4ed850943bddeb2556750817cafcdd78  gia-mgmt-agent-macos-arm64
-20cb61713e9f0585d7e4625d893605153470ab19699bdfe2dc256bda67f903f7  gia-mgmt-agent-windows-x86_64.exe
+2e566191efda0ca9249162531dc96c987d4b9d9426b2ea00a2982c0d81223b90  gia-mgmt-agent-linux-x86_64
+e6b1cf70bdda63e9ce885dabb25c1c0ee42a8c7a0f4d66ab58aee5f73eb62d1e  gia-mgmt-agent-macos-arm64
+2c1514bebb588fd68a8d569e3a18cf41a7a7c8f128cfd4798f11ed848f17f004  gia-mgmt-agent-windows-x86_64.exe
 ```
 
 Linux: ELF x86-64, glibc (bookworm), 3.0 MB. Windows: PE32+ console, 2.8 MB. macOS: arm64,
-2.3 MB. Not signed/notarised.
+2.3 MB. Not signed/notarised. The docker build caches (`target/docker-x86_64`, volume
+`gia-cargo-registry`) were deleted afterwards to save disk; the next cross-build refetches.
 
 ## Not verified / known gaps
 
@@ -83,9 +103,9 @@ Linux: ELF x86-64, glibc (bookworm), 3.0 MB. Windows: PE32+ console, 2.8 MB. mac
   `hbbs_http::create_http_client_with_url`, `is_public`, `encode64`). The hook lines in
   upstream files are not compiled. First thing on a build host:
   `cargo check --features gia_mgmt` (and with `flutter`).
-- No live Windows/Linux/macOS root run yet: power, lock, logoff, msg.exe, installers,
-  winget/choco/brew/apt/dnf and the spool hand-off are exercised only via argv tests.
-- No run against the real PHP console yet (it listens on 18480 in Docker; the mock used 18581).
+- No Windows run at all, and no macOS root run: msg.exe, msi/exe/pkg/dmg installers,
+  winget/choco/brew, real power/lock/logoff and the spool hand-off are covered only by argv
+  tests. Linux root ran in a container without systemd (see above).
 
 ## Binaries (`~/code/gia-mgmt/dist-agent/`, not committed; SHA256SUMS alongside)
 
@@ -103,8 +123,8 @@ Linux: ELF x86-64, glibc (bookworm), 3.0 MB. Windows: PE32+ console, 2.8 MB. mac
 
 1. On a build host with vcpkg: `cargo check --features gia_mgmt` and
    `--features gia_mgmt,flutter`; fix anything the hook lines reveal.
-2. Run the binaries as root/SYSTEM on test VMs against the real console (it is on port
-   18480 here, in Docker): power with countdown, lock, logoff, msg.exe, installs of every
-   kind, winget/choco/brew/apt/dnf, the macOS/Linux spool hand-off inside the real client.
+2. Run the binaries as root/SYSTEM on test VMs (Windows 11, macOS, a systemd Linux) against
+   the staging console: power with countdown, lock, logoff, msg.exe, installs of every
+   kind, winget/choco/brew/dnf, the macOS/Linux spool hand-off inside the real client.
 3. Console side: accept the `paused` reason and the `poll` hint (PROTOCOL-NOTES 2, 3), or
    tell the agent side to drop them.
