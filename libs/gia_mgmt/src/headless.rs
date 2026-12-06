@@ -1,5 +1,6 @@
-//! Linux root service: heartbeat on behalf of the client while no `--server` runs (headless Modified by GIA Consulting (AGPL-3.0).
+//! Linux root service: heartbeat on behalf of the client while no `--server` runs (headless
 //! boot, nobody logged in). See docs/gia/PRIVILEGE.md, "Headless Linux".
+//! Modified by GIA Consulting (AGPL-3.0).
 //!
 //! Signal: a live `--server` process that descends from this service. Any such process runs
 //! the client's own heartbeat loop, so the service then stays quiet. It resumes only after no
