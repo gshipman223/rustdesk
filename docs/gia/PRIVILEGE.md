@@ -1,9 +1,81 @@
-# Heartbeat process identity
+# Which process sends the heartbeat, and where the agent runs
 
-Source inspection only. In the desktop server path, core_main dispatches to start_server in src/server.rs. RendezvousMediator::start_all starts HTTP sync in src/rendezvous_mediator.rs. The sync channel in src/hbbs_http/sync.rs also initializes lazily. Reaching the sync module alone does not establish process identity.
+Source inspection of RustDesk 1.5.3 (this fork), plus the design the `gia_mgmt` glue uses.
+Not yet measured on live installs (see PROGRESS.md, "Not verified").
 
-- Windows installed service launches a session-specific --server through launch_server and launch_privileged_process in src/platform/windows.rs, using the winlogon token path. This server normally runs as LocalSystem. A manually launched instance may have a different token.
-- macOS installs a system LaunchDaemon and a separate LaunchAgent. The --server argument belongs to src/platform/privileges_scripts/agent.plist. The LaunchAgent runs as the logged-in user.
-- Linux starts a system service from res/rustdesk.service. In src/platform/linux.rs, try_start_server_ either runs the server as the selected desktop user or starts a child with inherited credentials. Heartbeats can therefore originate from a user server or a root server.
+## Call chain
 
-No live process identity was measured in this work.
+`--server` -> `core_main.rs` -> `crate::start_server(true, false)` (src/server.rs) ->
+`RendezvousMediator::start_all()` (src/rendezvous_mediator.rs) -> `hbbs_http::sync::start()` ->
+`start_hbbs_sync_async()` (src/hbbs_http/sync.rs), a current-thread Tokio runtime on its own
+thread that POSTs `/api/heartbeat` every 15 s (3 s while connections are active). So the
+heartbeat (and the `gia_mgmt` key in its reply) always arrives in the `--server` process.
+
+## Per OS
+
+| OS | `--server` (heartbeat) runs as | privileged process | agent runs in |
+|---|---|---|---|
+| Windows (installed) | LocalSystem, in the active console session | same | `--server`, in process |
+| Windows (portable / unelevated) | the logged-in user | none | nowhere (management off) |
+| macOS | the logged-in user (LaunchAgent `agent.plist`; LoginWindow context before login) | `service` binary, root (LaunchDaemon `daemon.plist`) | root `service` |
+| Linux | the desktop session user (root only as greeter fallback) | `rustdesk --service`, root (systemd `res/rustdesk.service`) | root `--service` |
+
+- Windows: the service (`--service`, LocalSystem, session 0) starts `--server` in the console
+  session with a SYSTEM token through `launch_server` / `launch_privileged_process`
+  (src/platform/windows.rs). The glue checks the process token (`TokenElevation` /
+  LocalSystem SID) and starts the agent only when elevated; a portable or manually started
+  unelevated client never runs it and logs that once.
+- macOS: `start_os_service` (src/platform/macos.rs) runs in the root `service` binary
+  (src/service.rs) and blocks in `ipc::start("_service")`. `--server` is a per-user
+  LaunchAgent. Config (`Config`, `Config2`, i.e. id and `api-server`) is synced from the user
+  server into the root service by `sync_and_watch_config_dir` (src/server.rs), so the root
+  side knows the same id and API server.
+- Linux: `start_os_service` (src/platform/linux.rs) is the root systemd service; it spawns
+  `--server` as the seat0 session user via `run_as_user`, falling back to a root `--server`
+  at a greeter. Config is synced the same way as on macOS.
+
+## Hand-off on macOS and Linux
+
+Because the heartbeat lands in an unprivileged process there, the glue splits the work:
+
+1. Root service: a hook at the top of `start_os_service` calls
+   `gia_mgmt::start_service_agent()`, which creates the drop directory
+   `/var/run/gia-rd-mgmt` (macOS) or `/run/gia-rd-mgmt` (Linux), root-owned, mode `1733`
+   (anyone may create a file, only root may list or read, sticky), and starts the agent's
+   control thread. That thread drains the directory every 2 s, runs the 60 s telemetry tick,
+   and does all HTTP itself (enrol, reports, telemetry, downloads) with the bearer token kept
+   in the root-only state file.
+2. User `--server`: the sync.rs hook passes the reply's `gia_mgmt` value to
+   `gia_mgmt::on_heartbeat`, which writes it (0600, temp name then rename) into that
+   directory only if the directory is a real directory owned by uid 0. Nothing else
+   happens in the user process; it never sees the token.
+
+Security of the drop directory: its contents are untrusted. Every job is still verified by
+the root agent (Ed25519 signature, device id/uuid binding, expiry, seen set), so a local
+user writing there can only re-deliver genuine jobs (which the seen set de-duplicates) or
+set `enroll: 1`, which costs at most one `/api/mgmt/enroll` call per 60 s that the console
+answers `already_enrolled`. Symlinks, non-regular and oversized (>16 MiB) files are deleted
+unread (`O_NOFOLLOW`); at most 20 files are processed per drain.
+
+Known limits (documented, not fixed):
+- On macOS/Linux the logged-in user's `--server` process receives the job payloads in
+  plain text, including `script.run` content, before handing them on. It cannot alter or
+  forge them, but it can read or drop them. Do not put secrets in scripts.
+- If the root service is not running (portable runs), there is no agent.
+
+## Reported privilege
+
+Telemetry `elevated` is `geteuid() == 0` on Unix and the process token's elevation (or
+LocalSystem) on Windows, measured in the process that runs the agent. `agent_user` is
+`root`, `SYSTEM`, or the account name.
+
+## Local kill switch
+
+Two switches stop all non-informational jobs (ping, status.refresh and pause still answer):
+- remote: the `agent.pause` action (stored in the state file);
+- local: a file `gia_mgmt.pause` in the agent's state directory
+  (`<config dir>/gia_mgmt/`, root/Administrators only). The standalone binary toggles it
+  with `gia-mgmt-agent --state DIR --pause on|off`. The local switch wins: a remote
+  unpause cannot clear it. (A `--gia-mgmt-pause` flag in the client would need another hook
+  in `core_main.rs`; creating the file is the supported way.)
+- build time: no `GIA_MGMT_PUBKEY`, or `GIA_MGMT_ENABLED=0`, compiles the agent inert.

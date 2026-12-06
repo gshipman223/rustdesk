@@ -302,11 +302,14 @@ pub fn software_list(os: Os, has: &dyn Fn(&str) -> bool) -> Vec<Cmd> {
             }
             v
         }
-        Os::Macos => vec![
-            Cmd::new("/usr/sbin/system_profiler").args(["SPApplicationsDataType", "-json", "-detailLevel", "mini"]),
-            Cmd::new("/usr/sbin/pkgutil").arg("--pkgs"),
-        ],
+        // Apps are found by scanning /Applications (see `plist_json`); this lists receipts.
+        Os::Macos => vec![Cmd::new("/usr/sbin/pkgutil").arg("--pkgs")],
     }
+}
+
+/// An app bundle's Info.plist (often binary) as JSON on stdout.
+pub fn plist_json(info_plist: &str) -> Cmd {
+    Cmd::new("/usr/bin/plutil").args(["-convert", "json", "-o", "-", info_plist])
 }
 
 pub fn routes(os: Os) -> Cmd {

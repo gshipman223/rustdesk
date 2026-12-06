@@ -1227,6 +1227,8 @@ fn force_stop_server() {
 }
 
 pub fn start_os_service() {
+    #[cfg(feature = "gia_mgmt")]
+    crate::gia_mgmt::start_service_agent();
     check_if_stop_service();
     stop_rustdesk_servers();
     start_uinput_service();

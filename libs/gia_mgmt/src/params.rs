@@ -675,7 +675,7 @@ pub fn parse(action: &str, params: &Value, os: Os) -> R<Action> {
         }
         "software.install" => {
             let p = p(&["package_id", "url_path", "sha256", "size", "kind", "args", "filename"])?;
-            let kind = pkg_kind(&p, os, true)?;
+            let kind = pkg_kind(&p, os)?;
             let package_id = match p.get("package_id") {
                 Some(Value::Number(n)) if n.is_u64() => n.to_string(),
                 Some(Value::String(s)) => ident("package_id", s, 64, "._-")?,
@@ -691,7 +691,7 @@ pub fn parse(action: &str, params: &Value, os: Os) -> R<Action> {
         }
         "software.uninstall" => {
             let p = p(&["kind", "product_code", "uninstall_cmd", "pkg_id", "app_path"])?;
-            let kind = pkg_kind(&p, os, false)?;
+            let kind = pkg_kind(&p, os)?;
             let given = ["product_code", "uninstall_cmd", "pkg_id", "app_path"]
                 .iter()
                 .filter(|k| p.get(k).is_some())
@@ -758,7 +758,7 @@ fn pkg_id(s: &str) -> R<String> {
     Ok(s)
 }
 
-fn pkg_kind(p: &Params, os: Os, install: bool) -> R<PkgKind> {
+fn pkg_kind(p: &Params, os: Os) -> R<PkgKind> {
     let kind = p
         .one_of(
             "kind",
@@ -778,7 +778,6 @@ fn pkg_kind(p: &Params, os: Os, install: bool) -> R<PkgKind> {
         PkgKind::Pkg | PkgKind::Dmg => &[Os::Macos],
         PkgKind::Deb | PkgKind::Rpm => &[Os::Linux],
     };
-    let _ = install;
     require_os(os, allowed, "kind")?;
     Ok(kind)
 }

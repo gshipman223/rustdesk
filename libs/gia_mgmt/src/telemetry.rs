@@ -177,6 +177,13 @@ pub fn nics() -> Vec<Value> {
         .into_iter()
         .filter(|i| !matches!(i.if_type, default_net::interface::InterfaceType::Loopback))
         .filter(|i| i.name != "lo" && i.name != "lo0")
+        // Keep interfaces with an address, or a burned-in MAC (an unplugged NIC still matters
+        // for Wake-on-LAN); drop the many address-less virtual ones.
+        .filter(|i| {
+            let burned_in = i.mac_addr.as_ref().map(|m| m.octets()).map(|o| o != [0; 6] && o[0] & 0x02 == 0).unwrap_or(false);
+            let routable_v6 = i.ipv6.iter().any(|a| a.addr.segments()[0] & 0xffc0 != 0xfe80);
+            !i.ipv4.is_empty() || routable_v6 || burned_in
+        })
         .map(|i| {
             json!({
                 "name": i.friendly_name.clone().unwrap_or_else(|| i.name.clone()),
@@ -191,8 +198,37 @@ pub fn nics() -> Vec<Value> {
 pub fn gateway() -> Option<String> {
     default_net::get_default_gateway()
         .ok()
+        .or_else(|| default_net::get_default_interface().ok().and_then(|i| i.gateway))
         .map(|g| g.ip_addr.to_string())
         .filter(|g| g != "0.0.0.0")
+        .or_else(route_gateway)
+}
+
+/// Fallback when default-net cannot read the gateway (seen on macOS).
+fn route_gateway() -> Option<String> {
+    let (prog, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
+        ("/sbin/route", &["-n", "get", "default"])
+    } else if cfg!(target_os = "linux") {
+        ("/sbin/ip", &["route", "show", "default"])
+    } else {
+        return None;
+    };
+    let out = std::process::Command::new(prog).args(args).output().ok()?;
+    parse_route_gateway(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// `gateway: 192.168.0.1` (macOS route) or `default via 192.168.0.1 dev eth0` (Linux ip).
+pub fn parse_route_gateway(text: &str) -> Option<String> {
+    for line in text.lines() {
+        let toks: Vec<&str> = line.split_whitespace().collect();
+        if toks.first() == Some(&"gateway:") {
+            return toks.get(1).map(|s| s.to_string());
+        }
+        if let Some(i) = toks.iter().position(|t| *t == "via") {
+            return toks.get(i + 1).map(|s| s.to_string());
+        }
+    }
+    None
 }
 
 pub struct Collector {
@@ -350,6 +386,13 @@ mod tests {
                 LoggedInUser { name: "bob".into(), session: "".into(), id: Some(3), active: false },
             ]
         );
+    }
+
+    #[test]
+    fn route_gateway_output() {
+        assert_eq!(parse_route_gateway("   route to: default\ndestination: default\n    gateway: 192.168.0.1\n").as_deref(), Some("192.168.0.1"));
+        assert_eq!(parse_route_gateway("default via 10.0.0.1 dev eth0 proto dhcp\n").as_deref(), Some("10.0.0.1"));
+        assert_eq!(parse_route_gateway(""), None);
     }
 
     #[test]

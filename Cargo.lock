@@ -7156,6 +7156,7 @@ dependencies = [
  "fontdb",
  "foreign-types 0.3.2",
  "fruitbasket",
+ "gia_mgmt",
  "gtk",
  "hbb_common",
  "hex",

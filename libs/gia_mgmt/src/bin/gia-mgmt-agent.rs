@@ -193,7 +193,9 @@ fn main() {
     let mut modified_at: i64 = 0;
     let mut sysinfo_needed = true;
     let mut last_telemetry: Option<Instant> = None;
+    let mut once_rounds = 0;
     loop {
+        let mut had_jobs = false;
         if sysinfo_needed {
             match transport.post_json("/api/sysinfo", &sysinfo_body(&a), None) {
                 Ok(Value::String(s)) if s == "SYSINFO_UPDATED" => {
@@ -214,10 +216,17 @@ fn main() {
                     modified_at = m;
                 }
                 if let Some(g) = reply.get("gia_mgmt") {
+                    had_jobs = g.get("jobs").and_then(Value::as_array).map(|j| !j.is_empty()).unwrap_or(false);
                     agent.on_heartbeat_reply(g);
                 }
             }
             Err(e) => log::warn!("heartbeat failed: {e}"),
+        }
+        // --once: keep polling while the console still has jobs (max 20 rounds), then stop.
+        once_rounds += 1;
+        if a.once && had_jobs && once_rounds < 20 {
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
         }
         if a.once {
             if !agent.wait_idle(Duration::from_secs(3600)) {

@@ -1,7 +1,72 @@
-# Agent progress
+# Agent progress (GIA RD remote management, client side)
 
-Partial P1. The offline read-only envelope verifier covers ping, status and network queries. It accepts a caller-supplied replay snapshot. Rust regenerates all seven console vectors from the public test seed and compares exact envelopes. Additional cases exercise replay, unknown key, time boundaries and rejection order.
+Branch `gia-mgmt`. Wire contract: `mgmt-protocol.md` (incl. §9). Deviations/proposals:
+`PROTOCOL-NOTES.md`. Process/privilege design: `PRIVILEGE.md`. Upstream edits: `UPSTREAM-EDITS.md`.
 
-Verified locally on macOS arm64 with Rust 1.81.0 using cargo test --offline --locked -p gia_mgmt and the shared gia-mgmt target directory. Two tests passed. The console fixture compared byte-for-byte equal. No full client check or Flutter build was run because no client runtime code was changed.
+## Done
 
-Outstanding work includes durable state, telemetry, heartbeat integration, reporting, endpoint actions, UI and standalone builds. P1 through P3 are incomplete. No live console or endpoint interoperability has been exercised.
+- `libs/gia_mgmt` crate (Rust 1.81, deps already in the lock except ed25519-dalek 2.2 /
+  ed25519 2.2 and, for `standalone` only, ureq 2.12):
+  - `envelope`: kid, Ed25519 `verify_strict` over raw payload bytes, §2 order, key rotation
+    (comma-separated `GIA_MGMT_PUBKEY`).
+  - `params`: every §6 action, strict validation (see PROTOCOL-NOTES 7).
+  - `argv`: fixed argv per OS (pure, tested on any host); `exec`: no shell, timeout kills the
+    process group (Unix) / tree (Windows), output capped to the last 64 KiB.
+  - `agent`: enrolment with nonce, §9 re-delivery, persistent seen set, received ->
+    running/downloading/verifying/installing -> terminal, worker thread per job, installs
+    serialised, retries of undelivered reports, interrupted-job recovery, pause (inline,
+    reply order), poll hint.
+  - `state` (0600 / icacls SYSTEM+Admins, atomic write, single-instance lock), `audit`
+    (JSON lines, §7 path with fallback), `telemetry` (§5 fields), `wol`, `spool`
+    (macOS/Linux user -> root hand-off), `runner` (control thread for the client).
+  - Actions P1: ping, status.refresh, power.restart/shutdown, session.lock/logoff,
+    user.message, wol.send, agent.pause. P2: logs.query, proc.list/kill, svc.list/control,
+    software.list, net.info, script.run, file.push/pull, software.install msi/exe/pkg/deb/rpm
+    with progress. P3: dmg install, pkgmgr winget/choco/brew/apt/dnf, software.uninstall
+    recipes, fast-poll hint (agent side).
+  - `gia-mgmt-agent` binary (feature `standalone`): heartbeat body identical to the client's
+    (`id, uuid, ver, modified_at`), `/api/sysinfo` introduction (same fields as
+    `crate::get_sysinfo`) at start and on `sysinfo` in the reply, `--once` (polls while jobs
+    keep coming), `--pause on|off`.
+  - `tests/mock_console.py`: TEST-ONLY mock API signing with the 0x42 seed (python
+    `cryptography`), used for the end-to-end runs below.
+- Client glue `src/gia_mgmt/mod.rs` + hooks (UPSTREAM-EDITS.md): Windows agent in the
+  SYSTEM `--server`; macOS/Linux agent in the root service fed through the spool.
+- About dialog line "Managed by GIA Consulting" + link to the exact source commit
+  (`build.rs` records `git rev-parse HEAD`, override with `GIA_MGMT_SOURCE_COMMIT`).
+
+## Tests
+
+`CARGO_TARGET_DIR=~/code/gia-mgmt/target cargo test -p gia_mgmt --features standalone`:
+65 tests, < 1 s. Covers: repo + console vector files (and an independent regeneration of
+all 7 envelopes from the seed), bad sig, tampered payload, unknown kid, replay (incl. §9
+re-delivery and state loss), expiry/not-yet-valid boundaries, wrong device, bad version,
+every action's accept/reject cases incl. injection strings (`svc; rm -rf /`, `$(id)`, `-rf`,
+`../..`, NUL, newline), argv per OS, output capping, timeouts, state perms 0600/0700, single
+instance lock, WoL packet bytes and loopback send, sha256/size mismatch refusal (nothing
+executed), 3010/1641 -> reboot_required, pause ordering, report retry, spool symlink safety.
+
+End-to-end (macOS arm64, unprivileged, mock console): enrol, 18 jobs over two runs: ping,
+status.refresh, wol, zsh script (exit 3 -> failed/exit_code), file.push ok and with a bad
+sha256 (failed/sha256_mismatch, no file written), file.pull upload, proc.list, svc.list,
+net.info, logs.query unified, software.list, tampered (bad_signature), injection
+(bad_params), wrong device, pause/unpause with a job rejected `paused` in between, proc.kill
+of pid 1 refused. Telemetry posted with gateway, DNS, NICs, disks, users.
+
+## Not verified / known gaps
+
+- The client glue (`src/gia_mgmt/mod.rs` and hooks) has NOT been compiled: a full-client
+  `cargo check --features gia_mgmt` needs vcpkg native libs (not installed here) and disk
+  was 16 GB. Reviewed by hand against the APIs it calls. First thing to do on a build host:
+  `cargo check --features gia_mgmt` (and with `flutter`).
+- No live Windows/Linux/macOS root run yet: power, lock, logoff, msg.exe, installers,
+  winget/choco/brew/apt/dnf and the spool hand-off are exercised only via argv tests.
+- No run against the real PHP console yet (it listens on 18480 in Docker; the mock used 18581).
+
+## Next
+
+1. Cross-build `gia-mgmt-agent` into `~/code/gia-mgmt/dist-agent/` (linux x86_64, windows
+   x86_64, macOS arm64) — see below for status.
+2. On a build host: `cargo check --features gia_mgmt[,flutter]`, fix anything found.
+3. Run `gia-mgmt-agent` as root/SYSTEM on test VMs against the console; verify power with
+   a countdown, lock, logoff, installs per kind, pkg managers.

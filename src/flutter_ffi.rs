@@ -2763,6 +2763,10 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
 }
 
 pub fn main_get_common(key: String) -> String {
+    #[cfg(feature = "gia_mgmt")]
+    if key == "gia-mgmt-about" {
+        return crate::gia_mgmt::about();
+    }
     if key == "is-printer-installed" {
         #[cfg(target_os = "windows")]
         {

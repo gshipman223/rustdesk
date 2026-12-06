@@ -1,6 +1,29 @@
-# Changes to upstream files
+# Edits to upstream RustDesk files
 
-- Cargo.toml registers libs/gia_mgmt so Cargo can run the offline verification suite by package name.
-- Cargo.lock records the workspace package with dependency versions already present in the lock.
+Everything is behind the Cargo feature `gia_mgmt` (not in `default`). With the feature
+off, every Rust hook below compiles out and the old code runs unchanged.
 
-Existing RustDesk and Flutter runtime paths have no hooks in this change.
+| file | lines | what and why |
+|---|---|---|
+| `Cargo.toml` | +3 | `libs/gia_mgmt` in workspace members (earlier commit); `gia_mgmt = { path = "libs/gia_mgmt", optional = true }`; feature `gia_mgmt = ["dep:gia_mgmt"]`. |
+| `Cargo.lock` | | lock entries for `gia_mgmt`, `ed25519-dalek 2.2.0`, `ed25519 2.2.3`, `ureq 2.12.1` (ureq only with the crate's `standalone` feature). |
+| `src/lib.rs` | +2 | `#[cfg(feature = "gia_mgmt")] mod gia_mgmt;` |
+| `src/hbbs_http/sync.rs` | +2 | `crate::gia_mgmt::on_heartbeat(rsp.remove("gia_mgmt"))` after `sysinfo`/`disconnect` and before `strategy`. Placed before `strategy` because a rejected strategy update `continue`s the loop, which would otherwise starve management. Non-blocking (channel send or one small file write). |
+| `src/platform/macos.rs` | +2 | `crate::gia_mgmt::start_service_agent()` at the top of `start_os_service` (root LaunchDaemon). Must precede `ipc::start("_service")`, which blocks. See PRIVILEGE.md. |
+| `src/platform/linux.rs` | +2 | same hook at the top of `start_os_service` (root systemd service). |
+| `src/flutter_ffi.rs` | +4 | `main_get_common("gia-mgmt-about")` returns the About line and source link. Without the feature the existing `else` branch returns `""`. |
+| `flutter/lib/desktop/pages/desktop_setting_page.dart` | +2 | import and `const GiaMgmtAbout()` after the Website link in the About card. |
+
+New files (no upstream counterpart): `src/gia_mgmt/mod.rs` (glue),
+`flutter/lib/desktop/widgets/gia_mgmt_about.dart`, `libs/gia_mgmt/**`, `docs/gia/**`.
+
+## Regression surface
+
+- Feature off (stock build): no Rust change is compiled. In Flutter, the About card renders
+  one extra `FutureBuilder` that resolves to `SizedBox.shrink()` because
+  `mainGetCommon('gia-mgmt-about')` returns `""`; on Web `mainGetCommon` throws
+  `UnimplementedError`, which the widget catches. No `flutter_rust_bridge` change: the
+  existing `mainGetCommon` FFI is reused, so no codegen is needed.
+- Feature on: the heartbeat loop gains one non-blocking call per reply; the macOS/Linux
+  root service gains one thread at start; the Windows `--server` gains one thread on first
+  heartbeat when elevated. The `--server` process never runs jobs on macOS/Linux.

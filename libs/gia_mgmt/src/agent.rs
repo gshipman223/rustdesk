@@ -361,6 +361,10 @@ impl Agent {
         self.inner.audit.record(&job.job_id, &job.action, &job.issuer, "accepted", None);
         log::info!("gia_mgmt: accepted job {} {} from {}", job.job_id, job.action, job.issuer);
         self.report(initial);
+        // Pause takes effect before the next job in the same reply is looked at.
+        if matches!(action, Action::Pause { .. }) {
+            return self.run_job(&job, &action);
+        }
         self.inner.running.fetch_add(1, Ordering::SeqCst);
         let agent = self.clone();
         let spawned = std::thread::Builder::new()
@@ -696,6 +700,16 @@ mod tests {
         assert_eq!(t.states(J2), vec!["rejected"]);
         assert_eq!(t.states("01JF8000000000000000000003").last().unwrap(), "succeeded");
         assert!(e.runs.lock().unwrap().is_empty());
+        // Pause and a job in the same reply: the pause applies first, unpause too.
+        a.on_heartbeat_reply(&reply(vec![
+            env("01JF8000000000000000000005", "agent.pause", json!({"paused": false})),
+            env("01JF8000000000000000000006", "session.lock", json!({})),
+            env("01JF8000000000000000000007", "agent.pause", json!({"paused": true})),
+            env("01JF8000000000000000000008", "session.lock", json!({})),
+        ]));
+        assert!(a.wait_idle(Duration::from_secs(5)));
+        assert_eq!(t.states("01JF8000000000000000000006").last().unwrap(), "succeeded");
+        assert_eq!(t.states("01JF8000000000000000000008"), vec!["rejected"]);
         // A remote unpause cannot override the local kill switch.
         StateStore::new(dir.path()).set_local_pause(true).unwrap();
         a.on_heartbeat_reply(&reply(vec![env("01JF8000000000000000000004", "agent.pause", json!({"paused": false}))]));

@@ -496,23 +496,44 @@ pub fn parse_tsv_packages(text: &str, source: &str) -> Vec<Value> {
         .collect()
 }
 
-pub fn parse_macos_apps(profiler: &str, pkgs: &str) -> Vec<Value> {
-    let v: Value = serde_json::from_str(profiler).unwrap_or(Value::Null);
-    let mut out: Vec<Value> = v["SPApplicationsDataType"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .map(|app| {
-                    json!({
-                        "name": app["_name"], "version": app["version"], "publisher": app["obtained_from"],
-                        "path": app["path"], "source": "app",
-                    })
-                })
-                .collect()
+pub fn parse_macos_app(path: &str, plist_json: &str) -> Option<Value> {
+    let v: Value = serde_json::from_str(plist_json).ok()?;
+    let name = v["CFBundleDisplayName"]
+        .as_str()
+        .or(v["CFBundleName"].as_str())
+        .map(str::to_owned)
+        .or_else(|| Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()))?;
+    Some(json!({
+        "name": name,
+        "version": v["CFBundleShortVersionString"].as_str().or(v["CFBundleVersion"].as_str()),
+        "publisher": v["CFBundleIdentifier"],
+        "path": path,
+        "source": "app",
+    }))
+}
+
+/// `.app` bundles in /Applications and one folder level below (e.g. /Applications/Utilities).
+fn macos_apps(ctx: &Ctx) -> Vec<Value> {
+    let mut bundles = Vec::new();
+    let is_app = |p: &Path| p.extension().map(|e| e == "app").unwrap_or(false);
+    for e in fs::read_dir("/Applications").into_iter().flatten().flatten() {
+        let p = e.path();
+        if is_app(&p) {
+            bundles.push(p);
+        } else if p.is_dir() {
+            bundles.extend(fs::read_dir(&p).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_app(p)));
+        }
+    }
+    bundles.sort();
+    bundles
+        .iter()
+        .take(2000)
+        .filter_map(|b| {
+            let plist = b.join("Contents/Info.plist");
+            let out = ctx.exec.run(&argv::plist_json(&plist.to_string_lossy()), Duration::from_secs(10), 1024 * 1024);
+            parse_macos_app(&b.to_string_lossy(), &out.stdout_text())
         })
-        .unwrap_or_default();
-    out.extend(pkgs.lines().filter(|l| !l.trim().is_empty()).map(|l| json!({ "name": l.trim(), "source": "pkg" })));
-    out
+        .collect()
 }
 
 fn software_list(ctx: &Ctx) -> Outcome {
@@ -537,9 +558,14 @@ fn software_list(ctx: &Ctx) -> Outcome {
             }
         }
         Os::Macos => {
-            let apps = run(ctx, &cmds[0], Duration::from_secs(180));
-            let pkgs = run(ctx, &cmds[1], Duration::from_secs(60));
-            software = parse_macos_apps(&apps.stdout_text(), &pkgs.stdout_text());
+            software = macos_apps(ctx);
+            let pkgs = run(ctx, &cmds[0], Duration::from_secs(60));
+            software.extend(
+                pkgs.stdout_text()
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .map(|l| json!({ "name": l.trim(), "source": "pkg" })),
+            );
         }
     }
     Outcome::ok(json!({ "software": software }))
@@ -1078,9 +1104,10 @@ pub(crate) mod tests {
         assert_eq!((l[0]["state"].as_str(), l[1]["state"].as_str()), (Some("running"), Some("stopped")));
         let p = parse_tsv_packages("curl\t8.5\tUbuntu Devs\n\n", "dpkg");
         assert_eq!(p, vec![json!({"name":"curl","version":"8.5","publisher":"Ubuntu Devs","source":"dpkg"})]);
-        let m = parse_macos_apps("{\"SPApplicationsDataType\":[{\"_name\":\"Safari\",\"version\":\"18\",\"obtained_from\":\"apple\",\"path\":\"/Applications/Safari.app\"}]}", "com.apple.pkg.X\n");
-        assert_eq!(m.len(), 2);
-        assert_eq!(m[0]["name"], "Safari");
+        let m = parse_macos_app("/Applications/Foo.app", "{\"CFBundleName\":\"Foo\",\"CFBundleShortVersionString\":\"2.1\",\"CFBundleIdentifier\":\"com.foo\"}").unwrap();
+        assert_eq!(m, json!({"name":"Foo","version":"2.1","publisher":"com.foo","path":"/Applications/Foo.app","source":"app"}));
+        assert_eq!(parse_macos_app("/Applications/Bar.app", "{}").unwrap()["name"], "Bar");
+        assert!(parse_macos_app("/x", "garbage").is_none());
     }
 
     #[cfg(unix)]

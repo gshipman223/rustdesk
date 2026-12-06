@@ -258,6 +258,8 @@ async fn start_hbbs_sync_async() {
                                     SENDER.lock().unwrap().send(conns).ok();
                                 }
                         }
+                        #[cfg(feature = "gia_mgmt")]
+                        crate::gia_mgmt::on_heartbeat(rsp.remove("gia_mgmt"));
                         if let Some(strategy) = rsp.remove("strategy") {
                             if let Ok(strategy) = serde_json::from_value::<StrategyOptions>(strategy) {
                                 if let Err(error) = handle_config_options(strategy.config_options).await {

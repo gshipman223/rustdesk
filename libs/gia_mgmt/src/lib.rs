@@ -11,6 +11,9 @@ pub mod envelope;
 pub mod exec;
 pub mod params;
 pub mod report;
+pub mod runner;
+#[cfg(unix)]
+pub mod spool;
 pub mod state;
 pub mod telemetry;
 pub mod transport;
@@ -22,6 +25,21 @@ pub mod http;
 pub use agent::{Agent, AgentConfig};
 
 pub const AGENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Commit the binary was built from (build.rs), for the About dialog's source link.
+pub const SOURCE_COMMIT: &str = env!("GIA_MGMT_SOURCE_COMMIT");
+pub const SOURCE_REPO: &str = match option_env!("GIA_MGMT_SOURCE_REPO") {
+    Some(r) => r,
+    None => "https://github.com/gshipman223/rustdesk",
+};
+
+/// Link to the exact source of this build (AGPL §13 offer for the modified client).
+pub fn source_url() -> String {
+    if SOURCE_COMMIT == "unknown" {
+        format!("{SOURCE_REPO}/tree/gia-mgmt")
+    } else {
+        format!("{SOURCE_REPO}/commit/{SOURCE_COMMIT}")
+    }
+}
 /// Reports carry at most the last 64 KiB of output (spec §3).
 pub const OUTPUT_CAP: usize = 64 * 1024;
 
