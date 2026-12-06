@@ -1,0 +1,74 @@
+{
+  "notice": "Modified by GIA Consulting. TEST ONLY. Seed is 32 bytes of 0x42.",
+  "public_key": "IVL40Zt5HSRFMkLhXy6rbLfP+ntqXtMAl5YOBpiB2xI=",
+  "kid": "3097e2de",
+  "now": 1796500000,
+  "device_id": "10001",
+  "device_uuid": "Z2lhLXZlY3Rvci1kZXZpY2U=",
+  "seen_job_ids": [],
+  "cases": [
+    {
+      "name": "valid_ping",
+      "envelope": {
+        "kid": "3097e2de",
+        "payload": "eyJ2IjoxLCJqb2JfaWQiOiIwMUpGODAwMDAwMDAwMDAwMDAwMDAwMDAwMCIsImRldmljZV9pZCI6IjEwMDAxIiwiZGV2aWNlX3V1aWQiOiJaMmxoTFhabFkzUnZjaTFrWlhacFkyVT0iLCJhY3Rpb24iOiJhZ2VudC5waW5nIiwicGFyYW1zIjp7fSwiaXNzdWVkX2F0IjoxNzk2NTAwMDAwLCJleHBpcmVzX2F0IjoxNzk2NTAwNjAwLCJpc3N1ZXIiOiJ2ZWN0b3IifQ==",
+        "sig": "DSq39DnPAFH7fxWfbZpzny7b988X9VQm1UvNcqaovZtA/lTF2KD2DS/0z94r3DECvZbbP/LzR8FczvAUvqD7BA=="
+      },
+      "expected": "valid"
+    },
+    {
+      "name": "valid_status",
+      "envelope": {
+        "kid": "3097e2de",
+        "payload": "eyJ2IjoxLCJqb2JfaWQiOiIwMUpGODAwMDAwMDAwMDAwMDAwMDAwMDAwMSIsImRldmljZV9pZCI6IjEwMDAxIiwiZGV2aWNlX3V1aWQiOiJaMmxoTFhabFkzUnZjaTFrWlhacFkyVT0iLCJhY3Rpb24iOiJzdGF0dXMucmVmcmVzaCIsInBhcmFtcyI6e30sImlzc3VlZF9hdCI6MTc5NjUwMDAwMCwiZXhwaXJlc19hdCI6MTc5NjUwMDYwMCwiaXNzdWVyIjoidmVjdG9yIn0=",
+        "sig": "aZAFgsCz3IVLA8Exs2zqaGSUydaLGc7VY96/IeXbWhkqNgDToa9VV4fpzCs5iJoPFURGVwXqrMxU46fppHXKAA=="
+      },
+      "expected": "valid"
+    },
+    {
+      "name": "valid_network",
+      "envelope": {
+        "kid": "3097e2de",
+        "payload": "eyJ2IjoxLCJqb2JfaWQiOiIwMUpGODAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImRldmljZV9pZCI6IjEwMDAxIiwiZGV2aWNlX3V1aWQiOiJaMmxoTFhabFkzUnZjaTFrWlhacFkyVT0iLCJhY3Rpb24iOiJuZXQuaW5mbyIsInBhcmFtcyI6e30sImlzc3VlZF9hdCI6MTc5NjUwMDAwMCwiZXhwaXJlc19hdCI6MTc5NjUwMDYwMCwiaXNzdWVyIjoidmVjdG9yIn0=",
+        "sig": "wRwQ9UpvfvcOIKwyt+7UYykyeyHt9erQuVBbZSnsHM1937t0NC+3rve0ZK7sa9KZX63YUmgKcaqa5aY/6Gj8BQ=="
+      },
+      "expected": "valid"
+    },
+    {
+      "name": "tampered_payload",
+      "envelope": {
+        "kid": "3097e2de",
+        "payload": "eyJ2IjoxLCJqb2JfaWQiOiIwMUpGODAwMDAwMDAwMDAwMDAwMDAwMDAwMyIsImRldmljZV9pZCI6IjEwMDAxIiwiZGV2aWNlX3V1aWQiOiJaMmxoTFhabFkzUnZjaTFrWlhacFkyVT0iLCJhY3Rpb24iOiJhZ2VudC5waW5nIiwicGFyYW1zIjp7fSwiaXNzdWVkX2F0IjoxNzk2NTAwMDAwLCJleHBpcmVzX2F0IjoxNzk2NTAwNjAwLCJpc3N1ZXIiOiJlZGl0ZWQifQ==",
+        "sig": "W1nLtJ7b4Ka2/Pus1RSIULpG4Xni8Z5inDKqtweqF0ppothxmcuk4cMZXGBvKCUyMPVKG2vr+V6T04mcTjb0AA=="
+      },
+      "expected": "bad_signature"
+    },
+    {
+      "name": "bad_signature",
+      "envelope": {
+        "kid": "3097e2de",
+        "payload": "eyJ2IjoxLCJqb2JfaWQiOiIwMUpGODAwMDAwMDAwMDAwMDAwMDAwMDAwNCIsImRldmljZV9pZCI6IjEwMDAxIiwiZGV2aWNlX3V1aWQiOiJaMmxoTFhabFkzUnZjaTFrWlhacFkyVT0iLCJhY3Rpb24iOiJhZ2VudC5waW5nIiwicGFyYW1zIjp7fSwiaXNzdWVkX2F0IjoxNzk2NTAwMDAwLCJleHBpcmVzX2F0IjoxNzk2NTAwNjAwLCJpc3N1ZXIiOiJ2ZWN0b3IifQ==",
+        "sig": "uVRTAB+2g4uDDaJbSUjSD4SuIpEtV53/rKJUtdB0CdVUl42myfm4uFp3IyWR8luX8bkBsLny/KlgwV4SsIP7Aw=="
+      },
+      "expected": "bad_signature"
+    },
+    {
+      "name": "expired",
+      "envelope": {
+        "kid": "3097e2de",
+        "payload": "eyJ2IjoxLCJqb2JfaWQiOiIwMUpGODAwMDAwMDAwMDAwMDAwMDAwMDAwNSIsImRldmljZV9pZCI6IjEwMDAxIiwiZGV2aWNlX3V1aWQiOiJaMmxoTFhabFkzUnZjaTFrWlhacFkyVT0iLCJhY3Rpb24iOiJhZ2VudC5waW5nIiwicGFyYW1zIjp7fSwiaXNzdWVkX2F0IjoxNzk2NDk5MzAwLCJleHBpcmVzX2F0IjoxNzk2NDk5OTAwLCJpc3N1ZXIiOiJ2ZWN0b3IifQ==",
+        "sig": "28QE2zwg5S/ipb9Mk9Kb+dfcTDUFGORgsceno6NgaqOvnskxm5AWU0fDpK0oCWb0D3m1Pf6EoszMLp1T7JJcAg=="
+      },
+      "expected": "expired"
+    },
+    {
+      "name": "wrong_device",
+      "envelope": {
+        "kid": "3097e2de",
+        "payload": "eyJ2IjoxLCJqb2JfaWQiOiIwMUpGODAwMDAwMDAwMDAwMDAwMDAwMDAwNiIsImRldmljZV9pZCI6IjEwMDAyIiwiZGV2aWNlX3V1aWQiOiJaMmxoTFhabFkzUnZjaTFrWlhacFkyVT0iLCJhY3Rpb24iOiJhZ2VudC5waW5nIiwicGFyYW1zIjp7fSwiaXNzdWVkX2F0IjoxNzk2NTAwMDAwLCJleHBpcmVzX2F0IjoxNzk2NTAwNjAwLCJpc3N1ZXIiOiJ2ZWN0b3IifQ==",
+        "sig": "gEHmjxq/nYrmPklh3HsNRhVXl2jJycdBzN1eCBuNx3JN0YFWhJ3ZSHq4J2qN5Re4M/c3LreqieTM2PTTupquCA=="
+      },
+      "expected": "wrong_device"
+    }
+  ]
+}

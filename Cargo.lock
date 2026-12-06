@@ -3277,6 +3277,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gia_mgmt"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "serde_json 1.0.118",
+ "sodiumoxide",
+]
+
+[[package]]
 name = "gif"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
