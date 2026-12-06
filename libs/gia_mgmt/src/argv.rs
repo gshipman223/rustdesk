@@ -125,8 +125,12 @@ pub fn message(os: Os, title: &str, message: &str, as_uid: Option<u32>) -> Cmd {
                 message,
                 title,
             ];
+            // From the root daemon: into the user's GUI bootstrap, and as that user.
             match as_uid {
-                Some(uid) => Cmd::new(LAUNCHCTL).arg("asuser").arg(uid.to_string()).args(osa),
+                Some(uid) => Cmd::new(LAUNCHCTL)
+                    .args(["asuser".to_owned(), uid.to_string(), "/usr/bin/sudo".to_owned(), "-n".to_owned()])
+                    .args(["-u".to_owned(), format!("#{uid}"), "--".to_owned()])
+                    .args(osa),
                 None => Cmd::new(osa[0]).args(osa[1..].iter().copied()),
             }
         }
@@ -508,7 +512,7 @@ mod tests {
     fn messages_keep_text_out_of_code() {
         let evil = "\" & do shell script \"id";
         let mac = message(Os::Macos, "IT", evil, Some(501));
-        assert_eq!(&mac.argv()[..3], &s(&["/bin/launchctl", "asuser", "501"])[..]);
+        assert_eq!(&mac.argv()[..9], &s(&["/bin/launchctl", "asuser", "501", "/usr/bin/sudo", "-n", "-u", "#501", "--", "/usr/bin/osascript"])[..]);
         assert_eq!(mac.argv()[mac.argv().len() - 2], evil);
         assert!(mac.argv().iter().filter(|a| a.contains("display dialog")).all(|a| !a.contains(evil)));
         let lin = message(Os::Linux, "", "/etc/shadow", None);

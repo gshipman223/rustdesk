@@ -54,11 +54,15 @@ impl State {
 
 pub struct StateStore {
     dir: PathBuf,
+    restricted: std::sync::atomic::AtomicBool,
 }
 
 impl StateStore {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: dir.into(),
+            restricted: Default::default(),
+        }
     }
 
     pub fn dir(&self) -> &Path {
@@ -101,7 +105,13 @@ impl StateStore {
         let tmp = self.dir.join(format!("{STATE_FILE}.tmp"));
         write_private(&tmp, &data).map_err(|e| format!("write state: {e}"))?;
         fs::rename(&tmp, self.path()).map_err(|e| format!("rename state: {e}"))?;
-        restrict(&self.path()).map_err(|e| format!("restrict state: {e}"))
+        // Once per process also re-tighten a directory created by someone else.
+        if !self.restricted.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            restrict(&self.dir).map_err(|e| format!("restrict state dir: {e}"))?;
+            #[cfg(windows)]
+            restrict(&self.path()).map_err(|e| format!("restrict state: {e}"))?;
+        }
+        Ok(())
     }
 }
 
@@ -133,7 +143,10 @@ pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     f.write_all(data)?;
     f.sync_all()?;
     drop(f);
-    restrict(path)
+    // On Windows the file inherits the directory's SYSTEM+Administrators ACL (see `restrict`).
+    #[cfg(unix)]
+    restrict(path)?;
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -144,12 +157,17 @@ pub fn restrict(path: &Path) -> std::io::Result<()> {
 }
 
 /// Replace inherited ACEs with full control for SYSTEM (S-1-5-18) and Administrators
-/// (S-1-5-32-544) only.
+/// (S-1-5-32-544) only; on a directory the grants are inherited by everything created in it.
 #[cfg(windows)]
 pub fn restrict(path: &Path) -> std::io::Result<()> {
+    let (system, admins) = if path.is_dir() {
+        ("*S-1-5-18:(OI)(CI)(F)", "*S-1-5-32-544:(OI)(CI)(F)")
+    } else {
+        ("*S-1-5-18:(F)", "*S-1-5-32-544:(F)")
+    };
     let out = std::process::Command::new(crate::argv::win_sys32("icacls.exe"))
         .arg(path)
-        .args(["/inheritance:r", "/grant:r", "*S-1-5-18:(F)", "*S-1-5-32-544:(F)"])
+        .args(["/inheritance:r", "/grant:r", system, admins])
         .output()?;
     if out.status.success() {
         Ok(())

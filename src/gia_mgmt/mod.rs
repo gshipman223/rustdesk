@@ -143,7 +143,7 @@ fn start_agent(spool: Option<std::path::PathBuf>) -> Option<mpsc::Sender<Value>>
         log::error!("gia_mgmt: cannot start the agent thread: {e}");
         return None;
     }
-    log::info!("gia_mgmt agent {} started", gia_mgmt::AGENT_VERSION);
+    log::info!("gia_mgmt agent {} started", ::gia_mgmt::AGENT_VERSION);
     Some(tx)
 }
 
@@ -155,7 +155,7 @@ pub fn on_heartbeat(value: Option<Value>) {
         // The installed service's --server runs as LocalSystem, so the agent lives here.
         static AGENT: OnceLock<Option<Mutex<mpsc::Sender<Value>>>> = OnceLock::new();
         let tx = AGENT.get_or_init(|| {
-            if !gia_mgmt::telemetry::is_elevated() {
+            if !::gia_mgmt::telemetry::is_elevated() {
                 log::info!("gia_mgmt: not elevated (portable or user run), management stays off");
                 return None;
             }
@@ -170,7 +170,7 @@ pub fn on_heartbeat(value: Option<Value>) {
         // The heartbeat comes from the user-level --server; the root service runs the agent.
         if let Some(v) = value {
             if keys().is_some() {
-                if let Err(e) = gia_mgmt::spool::write(&gia_mgmt::spool::default_dir(), &v, 0) {
+                if let Err(e) = ::gia_mgmt::spool::write(&::gia_mgmt::spool::default_dir(), &v, 0) {
                     hbb_common::throttled_log!(crate::common::API_LOG_INTERVAL, warn, "gia_mgmt hand-off failed: {e}");
                 }
             }
@@ -184,8 +184,8 @@ pub fn start_service_agent() {
     static STARTED: OnceLock<Option<mpsc::Sender<Value>>> = OnceLock::new();
     STARTED.get_or_init(|| {
         keys()?;
-        let dir = gia_mgmt::spool::default_dir();
-        if let Err(e) = gia_mgmt::spool::init_dir(&dir) {
+        let dir = ::gia_mgmt::spool::default_dir();
+        if let Err(e) = ::gia_mgmt::spool::init_dir(&dir) {
             log::error!("gia_mgmt: cannot create {}: {e}", dir.display());
             return None;
         }
@@ -198,5 +198,5 @@ pub fn about() -> String {
     if keys().is_none() {
         return String::new();
     }
-    json!({ "line": "Managed by GIA Consulting", "url": gia_mgmt::source_url() }).to_string()
+    json!({ "line": "Managed by GIA Consulting", "url": ::gia_mgmt::source_url() }).to_string()
 }

@@ -55,9 +55,14 @@ of pid 1 refused. Telemetry posted with gateway, DNS, NICs, disks, users.
 
 ## Not verified / known gaps
 
-- The client glue (`src/gia_mgmt/mod.rs` and hooks) has NOT been compiled: a full-client
-  `cargo check --features gia_mgmt` needs vcpkg native libs (not installed here) and disk
-  was 16 GB. Reviewed by hand against the APIs it calls. First thing to do on a build host:
+- The full client with `--features gia_mgmt` has NOT been compiled: that needs vcpkg
+  native libs (not installed here) and disk was 16-20 GB. Instead `src/gia_mgmt/mod.rs` was
+  type-checked (no errors, no warnings) for aarch64-apple-darwin, x86_64-pc-windows-gnu and
+  x86_64-unknown-linux-gnu in a throwaway harness (/tmp/gia-glue-check) that stubs the five
+  client APIs it calls with their real signatures (`Config::{get_option,get_id,path}`,
+  `hbb_common::{get_uuid,throttled_log!}`, `common::{get_api_server,API_LOG_INTERVAL}`,
+  `hbbs_http::create_http_client_with_url`, `is_public`, `encode64`). The hook lines in
+  upstream files are not compiled. First thing on a build host:
   `cargo check --features gia_mgmt` (and with `flutter`).
 - No live Windows/Linux/macOS root run yet: power, lock, logoff, msg.exe, installers,
   winget/choco/brew/apt/dnf and the spool hand-off are exercised only via argv tests.
