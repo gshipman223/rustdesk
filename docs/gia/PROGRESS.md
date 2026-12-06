@@ -57,6 +57,21 @@ net.info, logs.query unified, software.list, tampered (bad_signature), injection
 (bad_params), wrong device, pause/unpause with a job rejected `paused` in between, proc.kill
 of pid 1 refused. Telemetry posted with gateway, DNS, NICs, disks, users.
 
+## Builds
+
+`~/code/gia-mgmt/dist-agent/` (outside the repo), built from dad35b209 with
+`--release -p gia_mgmt --features standalone`; Linux/Windows in docker `rust:1.81`
+(linux/amd64, mingw-w64 for Windows) via `dist-agent/build-cross.sh`:
+
+```
+d1391aaf6ab0387d6aa8ea87f254eb6816c7ab3c60065dba3be1a0c2027abf33  gia-mgmt-agent-linux-x86_64
+8e61a36ab5442bb22cbeac80802727de4ed850943bddeb2556750817cafcdd78  gia-mgmt-agent-macos-arm64
+20cb61713e9f0585d7e4625d893605153470ab19699bdfe2dc256bda67f903f7  gia-mgmt-agent-windows-x86_64.exe
+```
+
+Linux: ELF x86-64, glibc (bookworm), 3.0 MB. Windows: PE32+ console, 2.8 MB. macOS: arm64,
+2.3 MB. Not signed/notarised.
+
 ## Not verified / known gaps
 
 - The full client with `--features gia_mgmt` has NOT been compiled: that needs vcpkg
@@ -74,8 +89,6 @@ of pid 1 refused. Telemetry posted with gateway, DNS, NICs, disks, users.
 
 ## Next
 
-1. Cross-build `gia-mgmt-agent` into `~/code/gia-mgmt/dist-agent/` (linux x86_64, windows
-   x86_64, macOS arm64) — see below for status.
-2. On a build host: `cargo check --features gia_mgmt[,flutter]`, fix anything found.
-3. Run `gia-mgmt-agent` as root/SYSTEM on test VMs against the console; verify power with
+1. On a build host: `cargo check --features gia_mgmt[,flutter]`, fix anything found.
+2. Run `gia-mgmt-agent` as root/SYSTEM on test VMs against the console; verify power with
    a countdown, lock, logoff, installs per kind, pkg managers.
