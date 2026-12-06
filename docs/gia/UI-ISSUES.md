@@ -1,5 +1,9 @@
 # Manage UI issues found by the real-click E2E run (staging)
 
+> **Status (2026-12-07):** #1-#4 are fixed on console branch `gia-mgmt` in `cd3d4c7`
+> (MANIFEST `3f10d1a`, pushed at `34f0126`). Verified by `tests/Feature/Mgmt/UiIssuesTest.php`, the full suite
+> (1252 passed) and staging screenshots. Not deployed to production yet.
+
 Found on 2026-12-07 (AEDT) while clicking through the console's Manage UI in headless Chromium
 (Playwright) against the STAGING console `gia-mgmt-stg` (`http://127.0.0.1:18480`, console
 branch `gia-mgmt` at 17cbb69, clean working tree), with two real agents:
@@ -17,6 +21,10 @@ Every button reached the agent and back. 60 of 62 checks passed; the 2 failures 
 issue 1 (alert mail). The rest are display bugs and rough edges.
 
 ## 1. Alert emails are silently not sent when SMTP is off (HIGH)
+
+**FIXED in console `cd3d4c7`**: mail-off banner on `/mgmt/alerts`, "not sent (mail off)" in history, one
+`Log::warning` a day, OPERATOR-GUIDE updated. The env fallback stays off by design; the staging-compose
+suggestion was **not** applied (`MGMT_MAIL_ENV_FALLBACK=true` stays an explicit opt-in).
 
 Since console commit 2fde704 ("alerts only via CortenDesk mail settings"), `config/mgmt.php` has
 `'use_env_mailer_when_smtp_off' => (bool) env('MGMT_MAIL_ENV_FALLBACK', false)`. On staging,
@@ -52,6 +60,8 @@ Suggested fixes:
 
 ## 2. Network panel: routes table is always empty (MEDIUM, both OSes)
 
+**FIXED in console `cd3d4c7`**: a raw-text `routes` value is shown in a scrollable `<pre>`, and the gateway is shown too.
+
 `device-manage.blade.php` (Network panel) loops over `$r['routes']` expecting
 `[{dest|destination, gateway, iface|interface}]`. The agent sends `routes` as **raw text** (the
 `ip route` output on Linux, `route print` on Windows; `actions.rs` `net_info`, capped tail).
@@ -70,6 +80,9 @@ the default gateway, which `net.info` returns as `gateway`; the Status tile does
 
 ## 3. Pause / Resume reflects the old state for up to one telemetry interval (MEDIUM)
 
+**FIXED in console `cd3d4c7`**: `applyReport` sets `mgmt_paused` from the `agent.pause` result. The newest job outcome
+wins over older telemetry. While a job is pending the button is disabled and the server refuses a second toggle.
+
 The banner, the button label (Pause / Resume) and `togglePause()` all read
 `mgmt_telemetry_latest.mgmt_paused`. That only changes on the agent's next telemetry post, not
 when the `agent.pause` job reports. Observed on both devices: `agent.pause {paused:true}`
@@ -85,17 +98,19 @@ Or have `JobService::applyReport` set `mgmt_telemetry_latest.mgmt_paused` from t
 
 ## 4. Smaller display bugs (LOW)
 
+**All FIXED in console `cd3d4c7`** (each row is marked).
+
 | # | Where | What | Repro / evidence |
 |---|---|---|---|
-| 4a | Alerts page, flash | A **failed** "Send test" renders in green (`text-success`) with the mail-sent icon: `alerts.blade.php` line 3 never uses a danger class. It also says "Check Settings → Email" while the guide says Settings → SMTP. | Send test with SMTP off; `shots/fleet-28-alert-send-test.png` |
-| 4b | Alerts → Alert history | Filter select is too narrow: "Open only" is cut to "Oper" (`rd-toolbar-narrow`). | `shots/fleet-28-alert-send-test.png`, bottom right |
-| 4c | Manage → Files table | Size shows **0 MB** for small files: the tab's `$fmtBytes` has no KB/B branch (70 B push, 267 B and 824 B pulls). The Packages page formatter does have KB. | `shots/lnx-38-files-pull-result.png` |
-| 4d | Manage → Files, pull hint | `pull_hint` says "Up to 100 MB", but the Max MB input has `max=32` and `pullFile()` clamps to 32 MiB. | Files panel |
-| 4e | Step-up modal | The text is always "This action can change or remove software on devices", including for ad-hoc scripts. Make it per action, or generic ("This is a sensitive action..."). | `shots/lnx-33-script-adhoc-stepup.png` |
-| 4f | Paused banner, pause modal | `banner_agent_paused` says "(local kill switch)" even for a remote pause (`local_pause:false`). `resume_explain` shows protocol text ("Sends agent.pause with paused = false"). | `shots/lnx-58-resume-modal.png` |
-| 4g | Service confirm | `svc_confirm` is ":op the service :name?", which renders as "restart the service Spooler?" (lower-case start). | `shots/win-22-svc-restart-confirm.png` |
-| 4h | Status chart | "1 samples, every 5 minutes": `chart_sub` should use `trans_choice`. | `shots/lnx-06-message-result.png` |
-| 4i | Job tables | **Finished** can be earlier than **Created** ("Created 6 seconds ago / Finished 7 seconds ago"): `finished_at` comes from the agent clock (the VM ran about 1 s behind). Clamp to `>= received_at`, or show the console's receipt time. | `shots/win-13-logoff-result.png` |
+| 4a ✅ fixed `cd3d4c7` | Alerts page, flash | A **failed** "Send test" renders in green (`text-success`) with the mail-sent icon: `alerts.blade.php` line 3 never uses a danger class. It also says "Check Settings → Email" while the guide says Settings → SMTP. | Send test with SMTP off; `shots/fleet-28-alert-send-test.png` |
+| 4b ✅ fixed `cd3d4c7` | Alerts → Alert history | Filter select is too narrow: "Open only" is cut to "Oper" (`rd-toolbar-narrow`). | `shots/fleet-28-alert-send-test.png`, bottom right |
+| 4c ✅ fixed `cd3d4c7` | Manage → Files table | Size shows **0 MB** for small files: the tab's `$fmtBytes` has no KB/B branch (70 B push, 267 B and 824 B pulls). The Packages page formatter does have KB. | `shots/lnx-38-files-pull-result.png` |
+| 4d ✅ fixed `cd3d4c7` | Manage → Files, pull hint | `pull_hint` says "Up to 100 MB", but the Max MB input has `max=32` and `pullFile()` clamps to 32 MiB. | Files panel |
+| 4e ✅ fixed `cd3d4c7` | Step-up modal | The text is always "This action can change or remove software on devices", including for ad-hoc scripts. Make it per action, or generic ("This is a sensitive action..."). | `shots/lnx-33-script-adhoc-stepup.png` |
+| 4f ✅ fixed `cd3d4c7` | Paused banner, pause modal | `banner_agent_paused` says "(local kill switch)" even for a remote pause (`local_pause:false`). `resume_explain` shows protocol text ("Sends agent.pause with paused = false"). | `shots/lnx-58-resume-modal.png` |
+| 4g ✅ fixed `cd3d4c7` | Service confirm | `svc_confirm` is ":op the service :name?", which renders as "restart the service Spooler?" (lower-case start). | `shots/win-22-svc-restart-confirm.png` |
+| 4h ✅ fixed `cd3d4c7` | Status chart | "1 samples, every 5 minutes": `chart_sub` should use `trans_choice`. | `shots/lnx-06-message-result.png` |
+| 4i ✅ fixed `cd3d4c7` | Job tables | **Finished** can be earlier than **Created** ("Created 6 seconds ago / Finished 7 seconds ago"): `finished_at` comes from the agent clock (the VM ran about 1 s behind). Clamp to `>= received_at`, or show the console's receipt time. | `shots/win-13-logoff-result.png` |
 
 ## 5. Observations, not bugs
 
@@ -103,7 +118,7 @@ Or have `JobService::applyReport` set `mgmt_telemetry_latest.mgmt_paused` from t
   covered a `software.uninstall` on Windows 2 minutes later, without a prompt. After 10 minutes the
   Linux uninstall did prompt, and no job existed until the password was confirmed. This matches the
   guide ("valid for 10 minutes"). Worth knowing if per-action confirmation was intended.
-- **Session actions with nobody logged on** (Windows VM): Lock, Log off and Message user are offered,
+- **Session actions with nobody logged on** (hint added in console `cd3d4c7`) (Windows VM): Lock, Log off and Message user are offered,
   are delivered, and come back `failed / no_user` with "nobody is logged in" / "no matching Windows
   session", shown correctly in the job table. A "Nobody logged in" hint in their confirm dialogs
   would save a round trip.
