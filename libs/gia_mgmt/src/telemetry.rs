@@ -173,8 +173,18 @@ fn explorer_owners() -> Vec<LoggedInUser> {
 }
 
 pub fn nics() -> Vec<Value> {
+    #[cfg(target_os = "macos")]
+    let link = macos_link_addrs();
     default_net::get_interfaces()
         .into_iter()
+        .map(|mut i| {
+            // default-net 0.14 reads the AF_LINK address at the wrong offset on macOS.
+            #[cfg(target_os = "macos")]
+            {
+                i.mac_addr = link.get(&i.name).map(|o| default_net::interface::MacAddr::new(*o));
+            }
+            i
+        })
         .filter(|i| !matches!(i.if_type, default_net::interface::InterfaceType::Loopback))
         .filter(|i| i.name != "lo" && i.name != "lo0")
         // Keep interfaces with an address, or a burned-in MAC (an unplugged NIC still matters
@@ -193,6 +203,35 @@ pub fn nics() -> Vec<Value> {
             })
         })
         .collect()
+}
+
+/// Interface name -> MAC on macOS. getifaddrs hands unprivileged processes a redacted
+/// 02:00:00:00:00:00 (seen on macOS 27) and default-net 0.14 misreads it anyway;
+/// networksetup reports the hardware ports' real addresses.
+#[cfg(target_os = "macos")]
+fn macos_link_addrs() -> std::collections::HashMap<String, [u8; 6]> {
+    std::process::Command::new("/usr/sbin/networksetup")
+        .arg("-listallhardwareports")
+        .output()
+        .map(|o| parse_hardware_ports(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default()
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_hardware_ports(text: &str) -> std::collections::HashMap<String, [u8; 6]> {
+    let mut out = std::collections::HashMap::new();
+    let mut device = None;
+    for line in text.lines() {
+        if let Some(d) = line.strip_prefix("Device: ") {
+            device = Some(d.trim().to_owned());
+        } else if let (Some(a), Some(d)) = (line.strip_prefix("Ethernet Address: "), device.take()) {
+            let octets: Vec<u8> = a.trim().split(':').filter_map(|h| u8::from_str_radix(h, 16).ok()).collect();
+            if let Ok(mac) = <[u8; 6]>::try_from(octets) {
+                out.insert(d, mac);
+            }
+        }
+    }
+    out
 }
 
 pub fn gateway() -> Option<String> {
@@ -421,5 +460,15 @@ mod tests {
         }
         assert!(v["mem_total"].as_u64().unwrap() > 0);
         assert_eq!(v["elevated"], is_elevated());
+    }
+
+    #[test]
+    fn hardware_ports() {
+        let m = parse_hardware_ports(
+            "\nHardware Port: Ethernet\nDevice: en0\nEthernet Address: 20:a5:cb:d4:2b:32\n\nHardware Port: Wi-Fi\nDevice: en1\nEthernet Address: N/A\n\nHardware Port: Bridge\nDevice: bridge0\nEthernet Address: 36:ab:cd:00:11:22\n",
+        );
+        assert_eq!(m.get("en0"), Some(&[0x20, 0xa5, 0xcb, 0xd4, 0x2b, 0x32]));
+        assert!(!m.contains_key("en1"));
+        assert_eq!(m.len(), 2);
     }
 }
