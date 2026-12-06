@@ -434,11 +434,15 @@ pub fn pkgmgr(manager: Manager, install: bool, id: &str, program: &str, run_as: 
     let verb = if install { "install" } else { "uninstall" };
     match manager {
         Manager::Winget => {
+            // The msstore source fails certificate pinning under SYSTEM (0x8A15005E), which
+            // leaves winget with an ambiguous match; the community source is the catalogue.
             let mut c = Cmd::new(program).args([
                 verb,
                 "--id",
                 id,
                 "--exact",
+                "--source",
+                "winget",
                 "--silent",
                 "--accept-source-agreements",
                 "--disable-interactivity",
@@ -599,7 +603,7 @@ mod tests {
         let w = pkgmgr(Manager::Winget, true, "Mozilla.Firefox", "C:\\w\\winget.exe", None);
         assert_eq!(
             w[0].argv(),
-            s(&["C:\\w\\winget.exe", "install", "--id", "Mozilla.Firefox", "--exact", "--silent", "--accept-source-agreements", "--disable-interactivity", "--accept-package-agreements"])
+            s(&["C:\\w\\winget.exe", "install", "--id", "Mozilla.Firefox", "--exact", "--source", "winget", "--silent", "--accept-source-agreements", "--disable-interactivity", "--accept-package-agreements"])
         );
         let b = pkgmgr(Manager::Brew, false, "wget", "/opt/homebrew/bin/brew", Some("gavin"));
         assert_eq!(b[0].argv(), s(&["/usr/bin/sudo", "-n", "-H", "-u", "gavin", "--", "/opt/homebrew/bin/brew", "uninstall", "wget"]));
