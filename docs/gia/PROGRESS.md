@@ -87,8 +87,24 @@ Linux: ELF x86-64, glibc (bookworm), 3.0 MB. Windows: PE32+ console, 2.8 MB. mac
   winget/choco/brew/apt/dnf and the spool hand-off are exercised only via argv tests.
 - No run against the real PHP console yet (it listens on 18480 in Docker; the mock used 18581).
 
+## Binaries (`~/code/gia-mgmt/dist-agent/`, not committed; SHA256SUMS alongside)
+
+- `gia-mgmt-agent-macos-arm64`: native `cargo build --locked --release`.
+- `gia-mgmt-agent-linux-x86_64` (glibc, needs >= Debian 12-era glibc) and
+  `gia-mgmt-agent-windows-x86_64.exe` (mingw): `dist-agent/build-cross.sh` inside
+  `rust:1.81` (linux/amd64), repo mounted read-only, target dir
+  `~/code/gia-mgmt/target/docker-x86_64`. Command:
+  `docker run --rm --platform linux/amd64 -v "$PWD":/src:ro -v ~/code/gia-mgmt/target/docker-x86_64:/target -v ~/code/gia-mgmt/dist-agent:/out -v gia-cargo-registry:/usr/local/cargo/registry -e GIA_MGMT_SOURCE_COMMIT=$(git rev-parse HEAD) rust:1.81 sh /out/build-cross.sh`
+- Linux binary run as root in that container against the mock console: enrolment, ping
+  (`elevated: true`, `agent_user: root`), bash script (uid=0), file.push, software.list
+  (dpkg), net.info, telemetry. Windows binary not executed yet (no Windows host used).
+
 ## Next
 
-1. On a build host: `cargo check --features gia_mgmt[,flutter]`, fix anything found.
-2. Run `gia-mgmt-agent` as root/SYSTEM on test VMs against the console; verify power with
-   a countdown, lock, logoff, installs per kind, pkg managers.
+1. On a build host with vcpkg: `cargo check --features gia_mgmt` and
+   `--features gia_mgmt,flutter`; fix anything the hook lines reveal.
+2. Run the binaries as root/SYSTEM on test VMs against the real console (it is on port
+   18480 here, in Docker): power with countdown, lock, logoff, msg.exe, installs of every
+   kind, winget/choco/brew/apt/dnf, the macOS/Linux spool hand-off inside the real client.
+3. Console side: accept the `paused` reason and the `poll` hint (PROTOCOL-NOTES 2, 3), or
+   tell the agent side to drop them.

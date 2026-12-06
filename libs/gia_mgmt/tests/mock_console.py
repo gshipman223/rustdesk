@@ -136,6 +136,7 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=18480)
+    ap.add_argument("--bind", default="127.0.0.1")
     ap.add_argument("--device-id", default="10001")
     ap.add_argument("--device-uuid", default="Z2lhLXZlY3Rvci1kZXZpY2U=")
     ap.add_argument("--jobs", default=None)
@@ -144,4 +145,4 @@ if __name__ == "__main__":
     if ARGS.jobs:
         make_jobs(json.load(open(ARGS.jobs)))
     print(f"pubkey {base64.b64encode(PUB).decode()} kid {KID}", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", ARGS.port), H).serve_forever()
+    ThreadingHTTPServer((ARGS.bind, ARGS.port), H).serve_forever()
