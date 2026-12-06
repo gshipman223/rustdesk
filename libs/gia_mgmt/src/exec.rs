@@ -2,6 +2,7 @@
 
 use std::{
     io::{Read, Write},
+    path::Path,
     process::{Command, Stdio},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -168,6 +169,16 @@ fn kill_tree(child: &mut std::process::Child) {
 
 impl Executor for SystemExecutor {
     fn run(&self, cmd: &Cmd, timeout: Duration, stdout_limit: usize) -> ExecOutput {
+        // Some posix_spawn paths (glibc under emulation, seen in an amd64 container on Apple
+        // silicon) report a missing program as a child exiting 127 instead of an error.
+        let program = Path::new(&cmd.program);
+        if program.is_absolute() && !program.exists() {
+            return ExecOutput {
+                spawn_error: Some(format!("{}: not found", cmd.program)),
+                output: format!("failed to start {}: not found", cmd.program),
+                ..Default::default()
+            };
+        }
         let mut command = build(cmd);
         command
             .stdin(if cmd.stdin.is_some() {
