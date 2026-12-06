@@ -202,6 +202,10 @@ pub fn show_notice(ctx: &Ctx, title: &str, message: &str) -> Result<(), String> 
             ctx.exec.spawn_detached(&argv::message(Os::Macos, title, message, as_uid))
         }
         os => {
+            // msg.exe * and wall both exit 0 when nobody is there to read it.
+            if !someone_logged_in(ctx) {
+                return Err("nobody is logged in".into());
+            }
             let out = run(ctx, &argv::message(os, title, message, None), Duration::from_secs(30));
             if out.success() {
                 Ok(())
@@ -215,6 +219,7 @@ pub fn show_notice(ctx: &Ctx, title: &str, message: &str) -> Result<(), String> 
 fn notify(ctx: &Ctx, title: &str, message: &str) -> Outcome {
     match show_notice(ctx, title, message) {
         Ok(()) => Outcome::ok(json!({ "shown": true })),
+        Err(e) if !someone_logged_in(ctx) => Outcome::fail("no_user", e),
         Err(e) => Outcome::fail("notify_failed", e),
     }
 }
@@ -243,6 +248,7 @@ fn power(ctx: &Ctx, shutdown: bool, delay: Option<u32>, message: Option<&str>, f
 fn lock(ctx: &Ctx) -> Outcome {
     match argv::lock(ctx.os) {
         Some(cmd) => Outcome::from_exec(&run(ctx, &cmd, SHORT), None),
+        None if !someone_logged_in(ctx) => Outcome::fail("no_user", "nobody is logged in"),
         None => lock_windows(),
     }
 }
@@ -404,7 +410,7 @@ fn proc_list() -> Outcome {
 
 fn proc_kill(os: Os, pid: u32, name: &str) -> Outcome {
     use sysinfo::{Pid, System};
-    if pid <= 4 || pid == std::process::id() {
+    if pid <= 4 || pid == std::process::id() || is_critical_process(os, name) {
         return Outcome::fail("refused", "refusing to kill a system process or the agent");
     }
     let mut sys = System::new();
@@ -423,6 +429,19 @@ fn proc_kill(os: Os, pid: u32, name: &str) -> Outcome {
         Outcome::ok(json!({ "pid": pid }))
     } else {
         Outcome::fail("kill_failed", format!("could not kill {pid}"))
+    }
+}
+
+/// Processes whose death crashes or reboots the machine.
+fn is_critical_process(os: Os, name: &str) -> bool {
+    const WINDOWS: &[&str] = &[
+        "system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe",
+        "lsass.exe", "lsaiso.exe", "svchost.exe", "memory compression",
+    ];
+    const UNIX: &[&str] = &["init", "systemd", "launchd", "kernel_task"];
+    match os {
+        Os::Windows => WINDOWS.contains(&name.to_ascii_lowercase().as_str()),
+        _ => UNIX.contains(&name),
     }
 }
 
@@ -998,6 +1017,13 @@ pub(crate) mod tests {
 
     fn dl(data: &[u8]) -> Download {
         Download { url_path: "/api/mgmt/download/x".into(), sha256: sha256(data), size: data.len() as u64 }
+    }
+
+    #[test]
+    fn critical_processes_are_never_killed() {
+        for (os, pid, name) in [(Os::Windows, 1036, "lsass.exe"), (Os::Windows, 700, "CSRSS.EXE"), (Os::Linux, 1234, "systemd")] {
+            assert_eq!(proc_kill(os, pid, name).reason.as_deref(), Some("refused"), "{name}");
+        }
     }
 
     #[test]
