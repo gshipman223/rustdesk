@@ -78,6 +78,10 @@ upstream line was modified or removed).
   `disable-installation` still strips `--install` afterwards, exactly as before. This
   lives in Rust rather than the Dart home page because only `core_main` can tell those
   cases apart (Dart never sees `--noinstall` or the quick-support state).
+- **Removed on 2026-12-08** (WINDOWS-INSTALL-NAME.md): the page no longer installs by itself,
+  and `install_page.dart` is stock again. The user clicks "Accept and install". The gate
+  above now uses `gia_is_installed()`, so an installed launch (MSI or `.exe`) opens the
+  app. The text below describes the old behaviour.
 - `install_page.dart`, `_autoInstall()`: runs once per process after the first frame
   (after the printer-status check, if any). If the path is still the default
   `installInstallPath()`, it starts the install with the page's options: start menu,
@@ -155,8 +159,8 @@ has its own config and key pair. hbbs keeps the public key it saw last. A client
   at the next launch, and the card offers it meanwhile. Screen-recording, accessibility
   and input-monitoring permissions are still needed for remote control, but the device
   is online without them.
-- **Windows:** the first run of the `.exe` shows the install page, which starts
-  installing right away, followed by the UAC prompt. If UAC is declined or the install
+- **Windows:** the first run of the `.exe` shows the install page. Since 2026-12-08
+  the user clicks "Accept and install", followed by the UAC prompt (WINDOWS-INSTALL-NAME.md). If UAC is declined or the install
   fails, the window closes. Stock `install_me` exits the process on any outcome, so
   leaving the page usable would need new state in the shared install path; this is a
   known limit. Running the `.exe` again retries. `--noinstall` still runs portable.
@@ -177,8 +181,8 @@ pgrep -fl -- '--server'
 Quit the app (Cmd-Q). `pgrep -fl -- '--server'` still lists the agent, and the device stays
 online in the console. Log out and in, or reboot: the agent starts again.
 
-Windows: rename nothing and run the downloaded `.exe`. The install page starts
-installing, then UAC appears. Afterwards:
+Windows: rename nothing and run the downloaded `.exe`. Click "Accept and install" on the
+install page, then accept UAC. Afterwards:
 
 ```powershell
 Get-Service | Where-Object DisplayName -like 'GIA RD*'   # Running, StartType Automatic

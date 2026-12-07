@@ -28,6 +28,9 @@ other Rust hook below compiles out and the old code runs unchanged.
 | `src/common.rs` | +1 | `crate::gia_bg::apply_network_policy()` at the end of `read_custom_client()` (NETWORK-HIDE.md, ungated). |
 | `src/core_main.rs` | +4 | `--config` refused when `gia_bg::is_network_locked()` (non-Admin). |
 | `src/platform/windows.rs` | +4 | `get_license_from_exe_name()` errors when the network is locked (non-Admin). |
+| `src/platform/windows.rs`, `windows/installer_handoff.rs`, `windows/verified_update.rs` | ~30 lines changed, +35 | `install_app_name()` ("GIARD") replaces `get_app_name()` ("GIA RD") wherever the install dir, exe, service or registry key is named; `gia_is_installed()` (WINDOWS-INSTALL-NAME.md). |
+| `src/core_main.rs` | 1 changed | the click-setup gate uses `gia_is_installed()`. |
+| `flutter/lib/desktop/pages/install_page.dart` | back to stock | `_autoInstall()` removed. |
 
 New files (no upstream counterpart): `src/gia_mgmt/mod.rs` (glue),
 `flutter/lib/desktop/widgets/gia_mgmt_about.dart`, `libs/gia_mgmt/**`, `docs/gia/**`.
