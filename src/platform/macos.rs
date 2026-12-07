@@ -367,6 +367,10 @@ fn correct_app_name(s: &str) -> String {
     if let Some(bundleid) = get_bundle_id() {
         s = s.replace("com.carriez.rustdesk", &bundleid);
     }
+    #[cfg(feature = "gia_mgmt")]
+    {
+        s = gia_correct_agent_exe(&s, &crate::get_app_name(), get_bundle_executable());
+    }
     s = s.replace("rustdesk", &crate::get_app_name().to_lowercase());
     s = s.replace("RustDesk", &crate::get_app_name());
     s
@@ -2136,6 +2140,93 @@ pub(crate) fn get_bundle_id() -> Option<String> {
             .to_string_lossy()
             .to_string();
         Some(bundle_id_str)
+    }
+}
+
+// The app name has spaces ("GIA RD Admin") but the main executable does not
+// ("GIARDAdmin"), so the generic RustDesk -> app name rewrite would point the
+// agent's ProgramArguments at a file that does not exist.
+#[cfg(any(feature = "gia_mgmt", test))]
+fn gia_correct_agent_exe(s: &str, app_name: &str, bundle_exe: Option<String>) -> String {
+    let exe = bundle_exe
+        .filter(|e| !e.is_empty() && e != "service")
+        .unwrap_or_else(|| app_name.replace(' ', ""));
+    s.replace(
+        "/Contents/MacOS/RustDesk<",
+        &format!("/Contents/MacOS/{}<", exe),
+    )
+}
+
+#[cfg(feature = "gia_mgmt")]
+fn get_bundle_executable() -> Option<String> {
+    unsafe {
+        let bundle: id = msg_send![class!(NSBundle), mainBundle];
+        if bundle.is_null() {
+            return None;
+        }
+
+        let key = NSString::alloc(nil).init_str("CFBundleExecutable");
+        let exe: id = msg_send![bundle, objectForInfoDictionaryKey: key];
+        if exe.is_null() {
+            return None;
+        }
+
+        let c_str: *const std::os::raw::c_char = msg_send![exe, UTF8String];
+        if c_str.is_null() {
+            return None;
+        }
+
+        Some(
+            std::ffi::CStr::from_ptr(c_str)
+                .to_string_lossy()
+                .to_string(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod gia_agent_exe_tests {
+    use super::*;
+
+    #[test]
+    fn agent_plist_points_at_bundle_executable() {
+        let agent = PRIVILEGES_SCRIPTS_DIR
+            .get_file("agent.plist")
+            .and_then(|f| f.contents_utf8())
+            .unwrap();
+        let s = gia_correct_agent_exe(agent, "GIA RD Admin", Some("GIARDAdmin".to_owned()))
+            .replace("RustDesk", "GIA RD Admin");
+        assert!(
+            s.contains("<string>/Applications/GIA RD Admin.app/Contents/MacOS/GIARDAdmin</string>")
+        );
+        assert!(s.contains("<string>/Applications/GIA RD Admin.app/Contents/MacOS/</string>"));
+    }
+
+    #[test]
+    fn agent_exe_falls_back_when_run_from_service() {
+        for exe in [Some("service".to_owned()), Some(String::new()), None] {
+            let s = gia_correct_agent_exe(
+                "<string>/Applications/RustDesk.app/Contents/MacOS/RustDesk</string>",
+                "GIA RD",
+                exe,
+            );
+            assert_eq!(
+                s,
+                "<string>/Applications/RustDesk.app/Contents/MacOS/GIARD</string>"
+            );
+        }
+    }
+
+    #[test]
+    fn daemon_plist_is_unchanged() {
+        let daemon = PRIVILEGES_SCRIPTS_DIR
+            .get_file("daemon.plist")
+            .and_then(|f| f.contents_utf8())
+            .unwrap();
+        assert_eq!(
+            gia_correct_agent_exe(daemon, "GIA RD Admin", Some("GIARDAdmin".to_owned())),
+            daemon
+        );
     }
 }
 
