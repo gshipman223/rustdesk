@@ -25,9 +25,11 @@ with as few clicks as the OS allows.
 
 ## What changed
 
-All Rust changes are behind `#[cfg(feature = "gia_mgmt")]` (or `cfg!(...)`). Dart cannot
-see Cargo features, so both Dart hooks also require `mainGetCommon('gia-mgmt') == 'Y'`,
-which only a `gia_mgmt` build returns. Every edit to an existing file is additive (no
+These fixes are **not** gated on the `gia_mgmt` feature: the same sources also build the
+public GIA RD Setup installers (stock 1.5.3 plus `mgmt-build/gia-bg.patch`, without
+`gia_mgmt`), and these sources are only ever built for GIA RD products. Both Dart hooks
+check `mainGetCommon('gia-bg') == 'Y'`, which any build with these fixes returns; a build
+without them gets `""` and the hooks do nothing. Every edit to an existing file is additive (no
 upstream line was modified or removed).
 
 ### macOS
@@ -86,7 +88,7 @@ upstream line was modified or removed).
 
 ### Tray (all OSes)
 
-- `src/tray.rs`: with `gia_mgmt` the menu behaves as if `hide-stop-service=Y`, so it only
+- `src/tray.rs`: the menu behaves as if `hide-stop-service=Y`, so it only
   offers "Open". Settings > General > Service Start/Stop is unchanged: Admin can still
   stop the service deliberately, and Fleet has settings disabled.
 
@@ -151,7 +153,7 @@ window and the tray: `pgrep -fa -- '--server'` still lists the process.
 
 Tray, all OSes: the menu shows only "Open".
 
-Unit tests: `cargo test --features flutter,gia_mgmt --lib gia_agent_exe` (agent rewrite,
+Unit tests: `cargo test --features flutter --lib gia_agent_exe` (agent rewrite,
 `service` fallback, daemon plist untouched).
 
 ## Known limits / not done here

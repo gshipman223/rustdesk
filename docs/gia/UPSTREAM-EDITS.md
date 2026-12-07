@@ -1,7 +1,8 @@
 # Edits to upstream RustDesk files
 
-Everything is behind the Cargo feature `gia_mgmt` (not in `default`). With the feature
-off, every Rust hook below compiles out and the old code runs unchanged.
+Everything is behind the Cargo feature `gia_mgmt` (not in `default`), except the
+background-service fixes (BACKGROUND.md), which are always on. With the feature off, every
+other Rust hook below compiles out and the old code runs unchanged.
 
 | file | lines | what and why |
 |---|---|---|
@@ -14,10 +15,10 @@ off, every Rust hook below compiles out and the old code runs unchanged.
 | `src/flutter_ffi.rs` | +4 | `main_get_common("gia-mgmt-about")` returns the About line and source link. Without the feature the existing `else` branch returns `""`. |
 | `flutter/lib/desktop/pages/desktop_setting_page.dart` | +2 | import and `const GiaMgmtAbout()` after the Website link in the About card. |
 | `src/platform/macos.rs` | +122 | Background service (BACKGROUND.md): `correct_app_name()` points the agent at `CFBundleExecutable` (`gia_correct_agent_exe`, `get_bundle_executable`, tests); `gia_is_agent_plist_stale()`; `launchctl unload` of the agent before the existing `load -w` in `is_installed_daemon(true)`. |
-| `src/flutter_ffi.rs` | +8 | `main_get_common("gia-mgmt")` → `"Y"` (Dart feature gate) and `"gia-mac-agent-stale"`. |
+| `src/flutter_ffi.rs` | +8 | `main_get_common("gia-bg")` → `"Y"` (Dart gate) and `"gia-mac-agent-stale"` (macOS). Not feature-gated. |
 | `src/core_main.rs` | +11 | Windows: a no-argument, non-installed, non-quick-support launch takes the click-setup (`--install`) path. |
-| `src/tray.rs` | +2 | `hide_stop_service \|\| cfg!(feature = "gia_mgmt")`: no "Stop service" item. |
-| `flutter/lib/desktop/pages/desktop_home_page.dart` | +24 | macOS `_autoInstallDaemon()`, once per process, gated on `mainGetCommon('gia-mgmt')`. |
+| `src/tray.rs` | +2 | `hide_stop_service \|\| true`: no "Stop service" item. |
+| `flutter/lib/desktop/pages/desktop_home_page.dart` | +24 | macOS `_autoInstallDaemon()`, once per process, gated on `mainGetCommon('gia-bg')`. |
 | `flutter/lib/desktop/pages/install_page.dart` | +28 | Windows `_autoInstall()` after the first frame with the default path, gated the same way. |
 
 New files (no upstream counterpart): `src/gia_mgmt/mod.rs` (glue),
@@ -30,8 +31,10 @@ New files (no upstream counterpart): `src/gia_mgmt/mod.rs` (glue),
   `mainGetCommon('gia-mgmt-about')` returns `""`; on Web `mainGetCommon` throws
   `UnimplementedError`, which the widget catches. No `flutter_rust_bridge` change: the
   existing `mainGetCommon` FFI is reused, so no codegen is needed.
-  The background-service Dart hooks (`_autoInstallDaemon`, `_autoInstall`) return early
-  because `mainGetCommon('gia-mgmt')` returns `""`; the tray edit is `|| false`.
+  Exception: the background-service fixes (BACKGROUND.md: macOS agent path and auto
+  install, Windows auto install, tray without "Stop service") are deliberately not gated,
+  so they are also active without the feature. They ship to the GIA RD Setup builds as
+  `mgmt-build/gia-bg.patch`.
 - Feature on: the heartbeat loop gains one non-blocking call per reply; the macOS/Linux
   root service gains one thread at start (Linux: two, the second is the headless heartbeat,
   `src/gia_mgmt/headless.rs`, started from the existing `start_os_service` hook; no new
