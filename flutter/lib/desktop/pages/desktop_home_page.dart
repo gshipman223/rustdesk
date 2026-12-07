@@ -34,6 +34,9 @@ class DesktopHomePage extends StatefulWidget {
 
 const borderColor = Color(0xFF2F65BA);
 
+// Once per process, so a cancelled admin prompt is not shown again.
+bool _autoInstallDaemonTried = false;
+
 class _DesktopHomePageState extends State<DesktopHomePage>
     with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   final _leftPaneScrollController = ScrollController();
@@ -854,6 +857,26 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       });
     }
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _autoInstallDaemon());
+  }
+
+  // GIA: without the LaunchDaemon/LaunchAgent the device goes offline when the
+  // app quits, so ask for the one admin prompt now instead of after the
+  // permission cards, and reinstall over an agent plist from before the agent
+  // path fix. The install_daemon_tip card stays as the fallback.
+  Future<void> _autoInstallDaemon() async {
+    if (!isMacOS || _autoInstallDaemonTried) return;
+    _autoInstallDaemonTried = true;
+    await Future.delayed(const Duration(seconds: 2));
+    if (!mounted ||
+        bind.isOutgoingOnly() ||
+        await mainGetBoolOption(kOptionStopService) ||
+        !bind.mainIsInstalled() ||
+        (bind.mainIsInstalledDaemon(prompt: false) &&
+            await bind.mainGetCommon(key: 'gia-mac-agent-stale') != 'true')) {
+      return;
+    }
+    bind.mainIsInstalledDaemon(prompt: true);
   }
 
   _updateWindowSize() {

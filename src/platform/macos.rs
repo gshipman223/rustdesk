@@ -276,6 +276,14 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
                 log::info!("Agent file {} installed: {}", agent_plist_file, installed);
                 if installed {
                     log::info!("launch server");
+                    // A reinstall over a stale agent: drop the loaded job so the new
+                    // ProgramArguments are used now rather than at the next login.
+                    #[cfg(feature = "gia_mgmt")]
+                    std::process::Command::new("launchctl")
+                        .args(&["unload", &agent_plist_file])
+                        .stderr(Stdio::null())
+                        .status()
+                        .ok();
                     std::process::Command::new("launchctl")
                         .args(&["load", "-w", &agent_plist_file])
                         .status()
@@ -2155,6 +2163,29 @@ fn gia_correct_agent_exe(s: &str, app_name: &str, bundle_exe: Option<String>) ->
         "/Contents/MacOS/RustDesk<",
         &format!("/Contents/MacOS/{}<", exe),
     )
+}
+
+// Installs from before the agent fix have an agent plist that names
+// `.../MacOS/<app name>`, which does not exist, next to a valid daemon plist.
+#[cfg(feature = "gia_mgmt")]
+pub fn gia_is_agent_plist_stale() -> bool {
+    let app_name = crate::get_app_name();
+    let broken = format!("/Contents/MacOS/{}<", app_name);
+    if gia_correct_agent_exe(
+        "/Contents/MacOS/RustDesk<",
+        &app_name,
+        get_bundle_executable(),
+    ) == broken
+    {
+        return false;
+    }
+    let agent_plist_file = format!(
+        "/Library/LaunchAgents/{}_server.plist",
+        crate::get_full_name()
+    );
+    std::fs::read_to_string(agent_plist_file)
+        .map(|s| s.contains(&broken))
+        .unwrap_or(false)
 }
 
 #[cfg(feature = "gia_mgmt")]

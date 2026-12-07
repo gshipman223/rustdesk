@@ -2767,6 +2767,10 @@ pub fn main_get_common(key: String) -> String {
     if key == "gia-mgmt-about" {
         return crate::gia_mgmt::about();
     }
+    #[cfg(all(feature = "gia_mgmt", target_os = "macos"))]
+    if key == "gia-mac-agent-stale" {
+        return crate::platform::macos::gia_is_agent_plist_stale().to_string();
+    }
     if key == "is-printer-installed" {
         #[cfg(target_os = "windows")]
         {
