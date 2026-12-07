@@ -1347,7 +1347,7 @@ fn get_subkey(name: &str, wow: bool) -> String {
 }
 
 fn get_valid_subkey() -> String {
-    let app_name = crate::get_app_name();
+    let app_name = install_app_name();
     let subkey = format!("{HKLM_PREFIX}Software\\{app_name}\\InstallState\\{app_name}");
     if !get_reg_of(&subkey, "InstallLocation").is_empty() {
         return subkey;
@@ -1369,7 +1369,7 @@ fn get_valid_subkey() -> String {
 
 // Return install options other than InstallLocation.
 pub fn get_install_options() -> String {
-    let app_name = crate::get_app_name();
+    let app_name = install_app_name();
     let subkey = format!(".{}", app_name.to_lowercase());
     let mut opts = HashMap::new();
 
@@ -1397,7 +1397,7 @@ pub fn get_silent_install_options(printer_override: Option<bool>) -> &'static st
         Some(override_value) => override_value,
         None => {
             let app_name = crate::get_app_name();
-            let subkey = format!(".{}", app_name.to_lowercase());
+            let subkey = format!(".{}", install_app_name().to_lowercase());
             let printer = get_reg_of_hkcr(&subkey, REG_NAME_INSTALL_PRINTER);
             printer.as_deref() == Some("1")
                 && remote_printer::is_rd_printer_installed(&app_name).unwrap_or_else(|err| {
@@ -1427,7 +1427,7 @@ pub fn get_install_info() -> (String, String, String, String) {
 }
 
 fn get_default_install_info() -> (String, String, String, String) {
-    get_install_info_with_subkey(get_subkey(&crate::get_app_name(), false))
+    get_install_info_with_subkey(get_subkey(&install_app_name(), false))
 }
 
 fn get_default_install_path() -> String {
@@ -1444,7 +1444,7 @@ fn get_default_install_path() -> String {
             pf = tmp;
         }
     }
-    format!("{}\\{}", pf, crate::get_app_name())
+    format!("{}\\{}", pf, install_app_name())
 }
 
 pub fn check_update_broker_process() -> ResultType<()> {
@@ -1502,7 +1502,7 @@ fn get_install_info_with_subkey(subkey: String) -> (String, String, String, Stri
         "%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs\\{}",
         crate::get_app_name()
     );
-    let exe = format!("{}\\{}.exe", path, crate::get_app_name());
+    let exe = format!("{}\\{}.exe", path, install_app_name());
     (subkey, path, start_menu, exe)
 }
 
@@ -1538,7 +1538,7 @@ pub fn rename_exe_cmd(src_exe: &str, path: &str) -> ResultType<String> {
         .ok_or(anyhow!("Can't get file name of {src_exe}"))?
         .to_string_lossy()
         .to_string();
-    let app_name = crate::get_app_name();
+    let app_name = install_app_name();
     if src_exe_filename == format!("{app_name}.exe") {
         Ok("".to_owned())
     } else {
@@ -1570,7 +1570,7 @@ fn get_after_install(
     reg_value_printer: Option<String>,
 ) -> String {
     let app_name = crate::get_app_name();
-    let ext = app_name.to_lowercase();
+    let ext = install_app_name().to_lowercase();
     let nested_exe = escape_nested_cmd_ampersands(exe);
 
     // reg delete HKEY_CURRENT_USER\Software\Classes for
@@ -1830,7 +1830,7 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
 // pair, so its running service leaves the wrong public key on the rendezvous server. An
 // Admin install, already elevated here, stops and disables it; the product stays installed.
 fn gia_stop_sibling_service_cmds() -> String {
-    let Some(sibling) = crate::gia_bg::sibling_app_name(&crate::get_app_name()) else {
+    let Some(sibling) = crate::gia_bg::sibling_app_name(&install_app_name()) else {
         return String::new();
     };
     format!(
@@ -1856,7 +1856,7 @@ fn get_before_uninstall(kill_self: bool) -> ResultType<String> {
     let app_name = crate::get_app_name();
     let (_, _, _, exe) = get_install_info();
     let remove_service = service_control_command("remove", &exe, false)?;
-    let ext = app_name.to_lowercase();
+    let ext = install_app_name().to_lowercase();
     let filter = if kill_self {
         "".to_string()
     } else {
@@ -1867,12 +1867,13 @@ fn get_before_uninstall(kill_self: bool) -> ResultType<String> {
     chcp 65001
     {remove_service}
     taskkill /F /IM {broker_exe}
-    taskkill /F /IM {app_name}.exe{filter}
+    taskkill /F /IM {install_name}.exe{filter}
     reg delete HKEY_CLASSES_ROOT\\.{ext} /f
     reg delete HKEY_CLASSES_ROOT\\{ext} /f
     netsh advfirewall firewall delete rule name=\"{app_name} Service\"
     ",
         broker_exe = WIN_TOPMOST_INJECTED_PROCESS_EXE,
+        install_name = install_app_name(),
     ))
 }
 
@@ -1959,7 +1960,7 @@ fn write_vbs(cmds: String, tip: &str) -> ResultType<PathBuf> {
             tmp = dir;
         }
     }
-    tmp.push(format!("{}_{}.vbs", crate::get_app_name(), tip));
+    tmp.push(format!("{}_{}.vbs", install_app_name(), tip));
     let mut file = fs::File::create(&tmp)?;
     let cmds = cmds.replace("\r\n", "\n").replace('\n', "\r\n");
     let mut utf16: Vec<u16> = cmds.encode_utf16().collect();
@@ -2012,6 +2013,12 @@ pub fn add_recent_document(path: &str) {
 pub fn is_installed() -> bool {
     let (_, _, _, exe) = get_install_info();
     std::fs::metadata(exe).is_ok()
+}
+
+/// GIA RD: the space-free name ("GIARD", "GIARDAdmin") of the install dir, exe, service and
+/// registry keys, as the MSI writes them. `get_app_name()` stays the display name.
+pub fn install_app_name() -> String {
+    crate::gia_bg::install_name(&crate::get_app_name())
 }
 
 pub fn get_reg(name: &str) -> String {
@@ -2209,7 +2216,7 @@ pub fn update_install_option(k: &str, v: &str) -> ResultType<()> {
     if ![REG_NAME_INSTALL_PRINTER].contains(&k) || !["0", "1"].contains(&v) {
         return Ok(());
     }
-    let app_name = crate::get_app_name();
+    let app_name = install_app_name();
     let ext = app_name.to_lowercase();
     let cmds =
         format!("chcp 65001 && reg add HKEY_CLASSES_ROOT\\.{ext} /f /v {k} /t REG_SZ /d \"{v}\"");
@@ -3409,10 +3416,11 @@ pub fn uninstall_service(show_new_window: bool, _: bool) -> bool {
     {remove_service}
     if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\" del /f /q \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{app_name} Tray.lnk\"
     taskkill /F /IM {broker_exe}
-    taskkill /F /IM {app_name}.exe{filter}
+    taskkill /F /IM {install_name}.exe{filter}
     ",
         app_name = crate::get_app_name(),
         broker_exe = WIN_TOPMOST_INJECTED_PROCESS_EXE,
+        install_name = install_app_name(),
     );
     if let Err(err) = run_cmds(cmds, false, "uninstall") {
         Config::set_option("stop-service".into(), "".into());
@@ -3444,7 +3452,7 @@ fn get_install_service_commands(path: &str, exe: &str) -> ResultType<InstallComm
     let script = format!(
         "
 chcp 65001
-taskkill /F /IM {app_name}.exe{filter}
+taskkill /F /IM {install_name}.exe{filter}
 {tray_shortcut_commands}
 copy /Y \"%RUSTDESK_OUTPUT_DIR%\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\\"
 {import_config}
@@ -3452,6 +3460,7 @@ copy /Y \"%RUSTDESK_OUTPUT_DIR%\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsof
     ",
         import_config = get_import_config(exe),
         create_service = service_control_command("create-service-with-rollback", exe, false)?,
+        install_name = install_app_name(),
     );
     Ok(InstallCommands {
         script,
@@ -3532,7 +3541,7 @@ pub fn update_me(debug: bool) -> ResultType<()> {
     let is_msi = is_msi_installed().ok();
     let reg_msi_key = get_reg_msi_key(&subkey, is_msi)?;
 
-    let app_exe_name = &format!("{}.exe", &app_name);
+    let app_exe_name = &format!("{}.exe", install_app_name());
     // NOTE: The pids below are matched by command line, which can silently come
     // back empty even while the processes are running:
     // - a 32-bit build cannot read the command line of a 64-bit process, so it
@@ -3638,7 +3647,7 @@ reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
 
     let filter = format!(" /FI \"PID ne {}\"", get_current_pid());
     let restore_service_cmd = if is_service_running {
-        format!("sc start {}", &app_name)
+        format!("sc start {}", install_app_name())
     } else {
         "".to_owned()
     };
@@ -3681,7 +3690,7 @@ taskkill /F /IM {app_name}.exe{filter}
 {install_printer_cmd}
 {sleep}
     ",
-        app_name = app_name,
+        app_name = install_app_name(),
         copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
         rename_exe = rename_exe_cmd(&src_exe, &path)?,
         remove_meta_toml = remove_meta_toml_cmd(is_msi.unwrap_or(true), &path),
@@ -3844,7 +3853,7 @@ fn get_msi_product_code(subkey: &str, installer_state: Option<bool>) -> ResultTy
     match parse_msi_product_code_from_uninstall_string(&uninstall_string, subkey)? {
         Some(product_code) => Ok(Some(product_code)),
         None if installer_state == Some(true) => {
-            msi_registry::find_product_code(&crate::get_app_name())
+            msi_registry::find_product_code(&install_app_name())
         }
         None => Ok(None),
     }
@@ -3868,7 +3877,7 @@ fn is_msi_uninstall_entry_in_view(subkey: &str, wow: bool, app_name: &str) -> Re
 }
 
 fn get_msi_uninstall_subkey(product_code: &str) -> ResultType<String> {
-    let app_name = crate::get_app_name();
+    let app_name = install_app_name();
     let subkey = get_subkey(product_code, false);
     if is_msi_uninstall_entry_in_view(&subkey, false, &app_name)? {
         return Ok(subkey);
@@ -4048,7 +4057,7 @@ pub fn handle_service_control() -> Option<std::process::ExitCode> {
 }
 
 fn service_control_command(operation: &str, exe: &str, installed_now: bool) -> ResultType<String> {
-    let app_name = crate::get_app_name();
+    let app_name = install_app_name();
     let is_create = matches!(operation, "create-service" | "create-service-with-rollback");
     let legacy = match operation {
         "create-service" | "create-service-with-rollback" => get_create_service(exe),
@@ -4101,7 +4110,7 @@ sc start {app_name}
 sc stop {app_name}
 sc delete {app_name}
 ",
-    app_name = crate::get_app_name(),
+    app_name = install_app_name(),
 )
 }
 
@@ -4120,7 +4129,7 @@ if exist \"%PROGRAMDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\{ap
 sc create {app_name} binpath= \"\\\"{exe}\\\" --service\" start= auto DisplayName= \"{app_name} Service\"
 sc start {app_name}
 ",
-    app_name = crate::get_app_name())
+    app_name = install_app_name())
     }
 }
 
@@ -4330,7 +4339,7 @@ fn get_uninstall_amyuni_idd() -> String {
 
 #[inline]
 pub fn is_self_service_running() -> bool {
-    is_service_running(&crate::get_app_name())
+    is_service_running(&install_app_name())
 }
 
 pub fn is_service_running(service_name: &str) -> bool {
@@ -4353,7 +4362,7 @@ pub fn is_x64() -> bool {
 pub fn try_kill_rustdesk_main_window_process() -> ResultType<()> {
     // Kill rustdesk.exe without extra arg, should only be called by --server
     // We can find the exact process which occupies the ipc, see more from https://github.com/winsiderss/systeminformer
-    let app_name = crate::get_app_name().to_lowercase();
+    let app_name = install_app_name().to_lowercase();
     log::info!("try kill main window process");
     use hbb_common::sysinfo::System;
     let mut sys = System::new();
