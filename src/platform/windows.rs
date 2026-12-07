@@ -1773,9 +1773,11 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
     // Remember to check if `update_me` need to be changed if changing the `cmds`.
     // No need to merge the existing dup code, because the code in these two functions are too critical.
     // New code should be written in a common function.
+    let gia_sibling = gia_stop_sibling_service_cmds();
     let cmds = format!(
         "
 {uninstall_str}
+{gia_sibling}
 chcp 65001
 md \"{path}\"
 {copy_exe}
@@ -1822,6 +1824,19 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
     )?;
     run_after_run_cmds(silent);
     Ok(())
+}
+
+// RCOS-33: the GIA RD client (Fleet or Setup) has the same ID as Admin but another key
+// pair, so its running service leaves the wrong public key on the rendezvous server. An
+// Admin install, already elevated here, stops and disables it; the product stays installed.
+fn gia_stop_sibling_service_cmds() -> String {
+    let Some(sibling) = crate::gia_bg::sibling_app_name(&crate::get_app_name()) else {
+        return String::new();
+    };
+    format!(
+        "sc query \"{sibling}\" >nul 2>&1 && sc stop \"{sibling}\"\r\n\
+         sc query \"{sibling}\" >nul 2>&1 && sc config \"{sibling}\" start= disabled"
+    )
 }
 
 pub fn run_after_install() -> ResultType<()> {
