@@ -144,7 +144,8 @@ has its own config and key pair. hbbs keeps the public key it saw last. A client
   with `GIARDAdmin` → `GIARD`. Nothing is uninstalled.
 - **Linux.** Documented only: deb/rpm `postinst` can't know about the other package. To
   keep Admin's key, stop the client's service by hand:
-  `sudo systemctl disable --now giard` (the unit is named after the lowercase app name).
+  find its unit with `systemctl list-unit-files | grep -i -e gia -e rustdesk`, then run
+  `sudo systemctl disable --now <unit>`.
 
 ## What the user still sees
 
