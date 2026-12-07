@@ -2021,6 +2021,35 @@ pub fn install_app_name() -> String {
     crate::gia_bg::install_name(&crate::get_app_name())
 }
 
+/// GIA RD: an installed launch opens the app, not the install page, even if the registry
+/// lookup in `is_installed()` misses.
+pub fn gia_is_installed() -> bool {
+    use windows_service::{
+        service::ServiceAccess,
+        service_manager::{ServiceManager, ServiceManagerAccess},
+    };
+    if is_installed() {
+        return true;
+    }
+    let service_exists =
+        ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+            .and_then(|manager| {
+                manager.open_service(install_app_name(), ServiceAccess::QUERY_STATUS)
+            })
+            .is_ok();
+    if service_exists {
+        return true;
+    }
+    let (_, path, _, _) = get_install_info();
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| {
+            exe.parent()
+                .map(|dir| dir.to_string_lossy().eq_ignore_ascii_case(&path))
+        })
+        .unwrap_or(false)
+}
+
 pub fn get_reg(name: &str) -> String {
     let (subkey, _, _, _) = get_install_info();
     get_reg_of(&subkey, name)

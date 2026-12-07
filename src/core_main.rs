@@ -145,7 +145,7 @@ pub fn core_main() -> Option<CoreMainAction> {
             && !is_quick_support_exe(&arg_exe)
             && !config::is_outgoing_only()
             && config::LocalConfig::get_option("pre-elevate-service") != "Y"
-            && !crate::platform::is_installed());
+            && !crate::platform::gia_is_installed());
     if click_setup && !config::is_disable_installation() {
         args.push("--install".to_owned());
         flutter_args.push("--install".to_string());
