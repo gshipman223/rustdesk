@@ -266,6 +266,7 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
             .arg(daemon_plist_body)
             .arg(agent_plist_body)
             .arg(&get_active_username())
+            .arg(gia_sibling_plists())
             .status()
         {
             Err(e) => {
@@ -2157,6 +2158,17 @@ fn gia_correct_agent_exe(s: &str, app_name: &str, bundle_exe: Option<String>) ->
     s.replace(
         "/Contents/MacOS/RustDesk<",
         &format!("/Contents/MacOS/{}<", exe),
+    )
+}
+
+// RCOS-33: an Admin install hands install.scpt the daemon/agent plists of the GIA RD
+// client (same ID, different key pair) so it stops them inside the same admin prompt.
+fn gia_sibling_plists() -> String {
+    let Some(sibling) = crate::gia_bg::sibling_app_name(&crate::get_app_name()) else {
+        return String::new();
+    };
+    format!(
+        "/Library/LaunchDaemons/com.carriez.{sibling}_service.plist\n/Library/LaunchAgents/com.carriez.{sibling}_server.plist"
     )
 }
 
