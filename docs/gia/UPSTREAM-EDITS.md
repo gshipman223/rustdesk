@@ -20,6 +20,11 @@ other Rust hook below compiles out and the old code runs unchanged.
 | `src/tray.rs` | +2 | `hide_stop_service \|\| true`: no "Stop service" item. |
 | `flutter/lib/desktop/pages/desktop_home_page.dart` | +24 | macOS `_autoInstallDaemon()`, once per process, gated on `mainGetCommon('gia-bg')`. |
 | `flutter/lib/desktop/pages/install_page.dart` | +28 | Windows `_autoInstall()` after the first frame with the default path, gated the same way. |
+| `src/lib.rs` | +1 | `mod gia_bg;` (RCOS-33, ungated). |
+| `src/server.rs` | +1 | `crate::gia_bg::reset_key_confirmed_on_new_build()` before `RendezvousMediator::start_all()` in `start_server(true)`. |
+| `src/platform/macos.rs` | +12 | `gia_sibling_plists()` passed as `install.scpt`'s 4th argument (Admin only). |
+| `src/platform/privileges_scripts/install.scpt`, `uninstall.scpt` | replaced | byte-identical to rdgen `macsvc` (quoted paths, sibling cleanup). |
+| `src/platform/windows.rs` | +15 | `gia_stop_sibling_service_cmds()` in the `install_me` script (Admin only). |
 
 New files (no upstream counterpart): `src/gia_mgmt/mod.rs` (glue),
 `flutter/lib/desktop/widgets/gia_mgmt_about.dart`, `libs/gia_mgmt/**`, `docs/gia/**`.

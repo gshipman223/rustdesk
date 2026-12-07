@@ -108,6 +108,44 @@ upstream line was modified or removed).
   the root `--service` is not restarted until reboot. This is unrelated to closing the
   GUI.
 
+### Admin beside the GIA RD client: same ID, different keys (RCOS-33)
+
+GIA RD Admin and the GIA RD client (Fleet or the public Setup, both "GIA RD") on one
+machine get the same RustDesk ID, because it is derived from the machine, but each app
+has its own config and key pair. hbbs keeps the public key it saw last. A client whose
+`key_confirmed` is still true never sends `RegisterPk` again, so the web client fails with
+"bad SignedId signature".
+
+- **Key re-registration, all OSes (`src/gia_bg.rs`, hook in `server.rs`).** Just before
+  `RendezvousMediator::start_all()` in `start_server(true)`, the registering process
+  compares LocalConfig `gia-key-reg-build` with `VERSION BUILD_DATE`. That process is the
+  Windows service's `--server` (SYSTEM config), the macOS/Linux per-session `--server`, or a
+  portable run. On the first start of a new build it calls `Config::set_key_confirmed(false)`
+  (which also clears `keys_confirmed`) and stores the marker, so the next registration
+  sends `RegisterPk` with this app's key.
+  - On macOS/Linux this runs after `wait_initial_config_sync()`, so root's
+    `key_confirmed = true` can't overwrite it. The watch loop then syncs the reset back to
+    root.
+  - The marker is in LocalConfig because neither `--import-config` (Windows install) nor
+    the root sync copies it.
+- **macOS sibling cleanup (Admin only).** `is_installed_daemon(true)` passes
+  `install.scpt` a 4th argument. For an app name containing "Admin", that argument lists
+  `/Library/LaunchDaemons/com.carriez.<sibling>_service.plist` and
+  `/Library/LaunchAgents/com.carriez.<sibling>_server.plist`, with "GIA RD Admin" → "GIA RD".
+  In the same admin prompt the script boots out (system and the user's gui domain),
+  unloads and removes each plist that exists. The other app's bundle stays.
+  - The script is rdgen's `.github/patches/macsvc/install.scpt` (rdgen `f12a85d`). The
+    client's `install.scpt` and `uninstall.scpt` are now byte-identical copies, so
+    `giaMacService.py` reports "already fixed".
+  - The Setup build gets the quoted scripts through `gia-bg.patch`. Without them, its
+    daemon install wrote a file named `com.carriez.GIA`.
+- **Windows sibling cleanup (Admin only).** Inside the already elevated `install_me`
+  script, it runs `sc query "<sibling>" && sc stop` and then `sc config "<sibling>" start= disabled`,
+  with `GIARDAdmin` → `GIARD`. Nothing is uninstalled.
+- **Linux.** Documented only: deb/rpm `postinst` can't know about the other package. To
+  keep Admin's key, stop the client's service by hand:
+  `sudo systemctl disable --now giard` (the unit is named after the lowercase app name).
+
 ## What the user still sees
 
 - **macOS:** one admin-password prompt ("… wants to install daemon and agent") about 2 s
@@ -157,6 +195,16 @@ Unit tests: `cargo test --features flutter --lib gia_agent_exe` (agent rewrite,
 `service` fallback, daemon plist untouched).
 
 ## Known limits / not done here
+
+- RCOS-33: whichever app registers last owns the shared ID's key. Cleanup runs only in
+  Admin installs. It runs on macOS only when the Admin daemon install prompt runs (first
+  install, missing or stale plists), and on Windows only during the `.exe` install (not the
+  MSI or `update_me`). A GIA RD client installed or started after Admin re-registers its
+  own key and takes the ID back.
+- RCOS-33, macOS/Linux: if the initial config sync from root times out and root's config
+  (with `key_confirmed = true`) arrives only after the reset, that start skips
+  `RegisterPk`. This is rare; the next new build resets again.
+- The Windows sibling commands and `windows.rs` were not compiled here (no msvc target).
 
 - `update.scpt`'s `kill_others` uses `pgrep -x 'RustDesk'`, which `correct_app_name`
   turns into `pgrep -x 'GIA RD Admin'` and never matches `GIARDAdmin`. It has the same
