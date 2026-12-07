@@ -49,6 +49,17 @@ pub fn sibling_app_name(app_name: &str) -> Option<String> {
     }
 }
 
+/// Windows install name: the app name without the characters `validate_install_app_name`
+/// rejects. rdgen builds the exe, MSI, install dir and service as "GIARD" / "GIARDAdmin",
+/// while the custom config's display name is "GIA RD" / "GIA RD Admin".
+#[cfg(any(target_os = "windows", test))]
+pub fn install_name(app_name: &str) -> String {
+    app_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect()
+}
+
 // Network settings are internal: only Admin builds may see or change them.
 const HIDE_NETWORK_KEYS: [&str; 4] = [
     keys::OPTION_HIDE_NETWORK_SETTINGS,
@@ -188,5 +199,17 @@ mod tests {
         assert_eq!(sibling_app_name("GIA RD"), None);
         assert_eq!(sibling_app_name("RustDesk"), None);
         assert_eq!(sibling_app_name("Admin"), None);
+    }
+
+    #[test]
+    fn install_name_matches_the_msi() {
+        assert_eq!(install_name("GIA RD"), "GIARD");
+        assert_eq!(install_name("GIA RD Admin"), "GIARDAdmin");
+        assert_eq!(install_name("RustDesk"), "RustDesk");
+        assert_eq!(install_name("my-app_2"), "my-app_2");
+        assert_eq!(
+            sibling_app_name(&install_name("GIA RD Admin")).as_deref(),
+            Some("GIARD")
+        );
     }
 }
