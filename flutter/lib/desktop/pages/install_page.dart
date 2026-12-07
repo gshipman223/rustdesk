@@ -12,6 +12,9 @@ import 'package:path/path.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 import 'package:window_manager/window_manager.dart';
 
+// Once per process, so a rebuilt page does not start a second install.
+bool _autoInstallStarted = false;
+
 class InstallPage extends StatefulWidget {
   const InstallPage({Key? key}) : super(key: key);
 
@@ -114,6 +117,30 @@ class _InstallPageBodyState extends State<_InstallPageBody>
     if (printer.value) {
       _loadPrinterStatus();
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _autoInstall());
+  }
+
+  // GIA: start installing right away with the default options, so a device is
+  // never left running portable. Windows still shows its UAC prompt.
+  Future<void> _autoInstall() async {
+    if (_autoInstallStarted) return;
+    _autoInstallStarted = true;
+    if (!btnEnabled.value) {
+      await btnEnabled.stream.firstWhere((v) => v);
+    }
+    if (!mounted ||
+        showProgress.value ||
+        controller.text != bind.installInstallPath()) {
+      return;
+    }
+    btnEnabled.value = false;
+    cancelEnabled.value = false;
+    showProgress.value = true;
+    String args = '';
+    if (startmenu.value) args += ' startmenu';
+    if (desktopicon.value) args += ' desktopicon';
+    if (printer.value) args += ' printer';
+    bind.installInstallMe(options: args, path: controller.text);
   }
 
   @override

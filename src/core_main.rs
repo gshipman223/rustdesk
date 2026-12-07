@@ -135,6 +135,17 @@ pub fn core_main() -> Option<CoreMainAction> {
         return core_main_invoke_new_connection(std::env::args()).map(CoreMainAction::StartUi);
     }
     let click_setup = cfg!(windows) && args.is_empty() && crate::common::is_setup(&arg_exe);
+    // A managed device must not run portable: closing a portable window takes it offline.
+    #[cfg(all(windows, feature = "gia_mgmt"))]
+    let click_setup = click_setup
+        || (args.is_empty()
+            && !_is_quick_support
+            && !_is_elevate
+            && !_is_run_as_system
+            && !is_quick_support_exe(&arg_exe)
+            && !config::is_outgoing_only()
+            && config::LocalConfig::get_option("pre-elevate-service") != "Y"
+            && !crate::platform::is_installed());
     if click_setup && !config::is_disable_installation() {
         args.push("--install".to_owned());
         flutter_args.push("--install".to_string());
