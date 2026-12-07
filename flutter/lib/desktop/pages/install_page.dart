@@ -129,7 +129,7 @@ class _InstallPageBodyState extends State<_InstallPageBody>
       await btnEnabled.stream.firstWhere((v) => v);
     }
     if (!mounted ||
-        await bind.mainGetCommon(key: 'gia-mgmt') != 'Y' ||
+        await bind.mainGetCommon(key: 'gia-bg') != 'Y' ||
         showProgress.value ||
         controller.text != bind.installInstallPath()) {
       return;

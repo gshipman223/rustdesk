@@ -869,7 +869,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     _autoInstallDaemonTried = true;
     await Future.delayed(const Duration(seconds: 2));
     if (!mounted ||
-        await bind.mainGetCommon(key: 'gia-mgmt') != 'Y' ||
+        await bind.mainGetCommon(key: 'gia-bg') != 'Y' ||
         bind.isOutgoingOnly() ||
         await mainGetBoolOption(kOptionStopService) ||
         !bind.mainIsInstalled() ||

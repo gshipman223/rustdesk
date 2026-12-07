@@ -68,7 +68,7 @@ fn make_tray() -> hbb_common::ResultType<()> {
         keys::OPTION_HIDE_STOP_SERVICE,
     ) == "Y";
     // Users pick "Stop service" to close the tray, which takes a managed device offline.
-    let hide_stop_service = hide_stop_service || cfg!(feature = "gia_mgmt");
+    let hide_stop_service = hide_stop_service || true;
     // The tray icon is only shown when the service is running, so we don't need to check
     // the `stop-service` option here.
     let quit_i = if !hide_stop_service {

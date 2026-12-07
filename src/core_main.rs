@@ -136,7 +136,7 @@ pub fn core_main() -> Option<CoreMainAction> {
     }
     let click_setup = cfg!(windows) && args.is_empty() && crate::common::is_setup(&arg_exe);
     // A managed device must not run portable: closing a portable window takes it offline.
-    #[cfg(all(windows, feature = "gia_mgmt"))]
+    #[cfg(windows)]
     let click_setup = click_setup
         || (args.is_empty()
             && !_is_quick_support

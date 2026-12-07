@@ -278,7 +278,6 @@ pub fn is_installed_daemon(prompt: bool) -> bool {
                     log::info!("launch server");
                     // A reinstall over a stale agent: drop the loaded job so the new
                     // ProgramArguments are used now rather than at the next login.
-                    #[cfg(feature = "gia_mgmt")]
                     std::process::Command::new("launchctl")
                         .args(&["unload", &agent_plist_file])
                         .stderr(Stdio::null())
@@ -375,10 +374,7 @@ fn correct_app_name(s: &str) -> String {
     if let Some(bundleid) = get_bundle_id() {
         s = s.replace("com.carriez.rustdesk", &bundleid);
     }
-    #[cfg(feature = "gia_mgmt")]
-    {
-        s = gia_correct_agent_exe(&s, &crate::get_app_name(), get_bundle_executable());
-    }
+    s = gia_correct_agent_exe(&s, &crate::get_app_name(), get_bundle_executable());
     s = s.replace("rustdesk", &crate::get_app_name().to_lowercase());
     s = s.replace("RustDesk", &crate::get_app_name());
     s
@@ -2154,7 +2150,6 @@ pub(crate) fn get_bundle_id() -> Option<String> {
 // The app name has spaces ("GIA RD Admin") but the main executable does not
 // ("GIARDAdmin"), so the generic RustDesk -> app name rewrite would point the
 // agent's ProgramArguments at a file that does not exist.
-#[cfg(any(feature = "gia_mgmt", test))]
 fn gia_correct_agent_exe(s: &str, app_name: &str, bundle_exe: Option<String>) -> String {
     let exe = bundle_exe
         .filter(|e| !e.is_empty() && e != "service")
@@ -2167,7 +2162,6 @@ fn gia_correct_agent_exe(s: &str, app_name: &str, bundle_exe: Option<String>) ->
 
 // Installs from before the agent fix have an agent plist that names
 // `.../MacOS/<app name>`, which does not exist, next to a valid daemon plist.
-#[cfg(feature = "gia_mgmt")]
 pub fn gia_is_agent_plist_stale() -> bool {
     let app_name = crate::get_app_name();
     let broken = format!("/Contents/MacOS/{}<", app_name);
@@ -2188,7 +2182,6 @@ pub fn gia_is_agent_plist_stale() -> bool {
         .unwrap_or(false)
 }
 
-#[cfg(feature = "gia_mgmt")]
 fn get_bundle_executable() -> Option<String> {
     unsafe {
         let bundle: id = msg_send![class!(NSBundle), mainBundle];

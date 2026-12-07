@@ -2767,11 +2767,11 @@ pub fn main_get_common(key: String) -> String {
     if key == "gia-mgmt-about" {
         return crate::gia_mgmt::about();
     }
-    #[cfg(feature = "gia_mgmt")]
-    if key == "gia-mgmt" {
+    // GIA RD background-service fixes are compiled in (Admin, Fleet and Setup).
+    if key == "gia-bg" {
         return "Y".to_owned();
     }
-    #[cfg(all(feature = "gia_mgmt", target_os = "macos"))]
+    #[cfg(target_os = "macos")]
     if key == "gia-mac-agent-stale" {
         return crate::platform::macos::gia_is_agent_plist_stale().to_string();
     }
