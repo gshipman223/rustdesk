@@ -213,3 +213,6 @@ Unit tests: `cargo test --features flutter --lib gia_agent_exe` (agent rewrite,
   change.
 - Windows auto-install could not be compiled here (no `x86_64-pc-windows-msvc` target);
   it was reviewed by hand against `core_main`'s existing quick-support logic.
+
+See also NETWORK-HIDE.md: network settings are Admin-only (same `src/gia_bg.rs`, also in
+`gia-bg.patch`).
