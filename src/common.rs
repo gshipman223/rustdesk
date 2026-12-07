@@ -2675,6 +2675,7 @@ pub fn read_custom_client(config: &str) {
                 .insert(k, v.to_owned());
         };
     }
+    crate::gia_bg::apply_network_policy();
 }
 
 #[inline]
