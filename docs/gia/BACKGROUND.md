@@ -1,0 +1,164 @@
+# Background service: stays online after the window or tray is closed
+
+Goal: after install, the background service is installed, starts at boot/login, and
+keeps the device online when the user closes the window or the tray, on every OS,
+with as few clicks as the OS allows.
+
+## Root causes (verified on real machines)
+
+1. **macOS agent path.** `src/platform/privileges_scripts/agent.plist` runs
+   `/Applications/RustDesk.app/Contents/MacOS/RustDesk --server`. `correct_app_name()`
+   rewrote `RustDesk` to the app name, giving `.../MacOS/GIA RD Admin`, but the binary is
+   `GIARDAdmin` (`CFBundleExecutable`). The per-user LaunchAgent could never start, so the
+   backend only lived inside the GUI and died on quit. The LaunchDaemon
+   (`.../MacOS/service`) was fine.
+2. **macOS prompt order.** The `install_daemon_tip` card appeared only after screen
+   recording, accessibility and input monitoring were all granted
+   (`desktop_home_page.dart`). Users who skipped the permissions never installed the
+   daemon and agent.
+3. **Windows portable.** The `.exe` is the portable wrapper. Unless its name ends in
+   `install.exe` it runs portable with no service, so closing it takes the device
+   offline. Only the `.msi` installed the service unattended.
+4. **Tray "Stop service" (all OSes).** The tray's second item called
+   `crate::platform::uninstall_service()`. Users picked it to "close the tray", and the
+   service was stopped or uninstalled.
+
+## What changed
+
+All Rust changes are behind `#[cfg(feature = "gia_mgmt")]` (or `cfg!(...)`). Dart cannot
+see Cargo features, so both Dart hooks also require `mainGetCommon('gia-mgmt') == 'Y'`,
+which only a `gia_mgmt` build returns. Every edit to an existing file is additive (no
+upstream line was modified or removed).
+
+### macOS
+
+- `src/platform/macos.rs`, `correct_app_name()`: before the generic rename, replace
+  `/Contents/MacOS/RustDesk<` with `/Contents/MacOS/<exe><`. `<exe>` is
+  `NSBundle.mainBundle`'s `CFBundleExecutable`, or the app name without spaces when that
+  is empty, missing or `service`. The fallback covers the root `service` binary, which
+  `--write-plists` runs from the same bundle's `Contents/MacOS`. Only the agent's
+  `ProgramArguments` matches this pattern; the daemon's `.../MacOS/service` and the
+  `WorkingDirectory` (`.../MacOS/</string>`) do not.
+  Every place that writes the agent plist goes through `correct_app_name`:
+  - first install: `is_installed_daemon(true)` → `install.scpt`;
+  - silent update: `update.scpt` runs `service --write-plists` → `write_plists()`;
+  - root update: the generated script runs `service --write-plists` from the new bundle.
+- `desktop_home_page.dart`, `_autoInstallDaemon()`: runs once per GUI process, 2 s after
+  the home page's first frame. It calls `mainIsInstalledDaemon(prompt: true)` (the one
+  admin-password prompt) when all of these hold:
+  - the app is installed in `/Applications`;
+  - the app is not outgoing-only and `stop-service` is not set;
+  - either the daemon or agent plist is missing, or the agent plist is stale.
+
+  It does not wait for the permission cards. A cancel is not retried in the same process.
+  The existing `install_daemon_tip` card stays as the fallback.
+- Stale agent: `gia_is_agent_plist_stale()` is exposed as
+  `mainGetCommon('gia-mac-agent-stale')`, so no bridge regeneration is needed. It is true
+  when `/Library/LaunchAgents/<full name>_server.plist` still names the nonexistent
+  `.../MacOS/<app name>`. Machines installed before this fix therefore get the prompt
+  once and are repaired.
+- In `is_installed_daemon(true)`, the user's agent job is unloaded before the existing
+  `launchctl load -w`. A stale, already-loaded agent then picks up the new
+  `ProgramArguments` right away instead of at the next login.
+
+### Windows
+
+- `src/core_main.rs`: a launch with no arguments of a client that is not installed is
+  treated like the `install.exe` click-setup path, so it opens the install page
+  (`--install`). Excluded, and so unchanged:
+  - quick-support (`--quick_support`, `-qs-`/`-qs.exe`/`_qs.exe` names,
+    `pre-elevate-service=Y`);
+  - `--elevate` and `--run-as-system`;
+  - outgoing-only clients;
+  - any explicit argument (`--noinstall`, `--silent-install`, `--portable-service…`,
+    `--cm`, `--tray`, …).
+
+  `disable-installation` still strips `--install` afterwards, exactly as before. This
+  lives in Rust rather than the Dart home page because only `core_main` can tell those
+  cases apart (Dart never sees `--noinstall` or the quick-support state).
+- `install_page.dart`, `_autoInstall()`: runs once per process after the first frame
+  (after the printer-status check, if any). If the path is still the default
+  `installInstallPath()`, it starts the install with the page's options: start menu,
+  desktop icon, and printer as the page already decided. It skips the
+  non-empty-directory confirmation only in that default-path case. "Accept and Install"
+  is unchanged and still confirms.
+- MSI: unchanged.
+
+### Tray (all OSes)
+
+- `src/tray.rs`: with `gia_mgmt` the menu behaves as if `hide-stop-service=Y`, so it only
+  offers "Open". Settings > General > Service Start/Stop is unchanged: Admin can still
+  stop the service deliberately, and Fleet has settings disabled.
+
+### Linux (checked, nothing else to fix)
+
+- deb `postinst` and the rpm specs run `systemctl enable` and `systemctl start` on the
+  unit. The root `--service` starts `--server` per session (`linux.rs`), and `--server`
+  starts `--tray`.
+- Closing the main window calls `main_on_main_window_close()`, which does nothing on
+  Linux. No GUI path kills `--server`. Killing or closing `--tray` does not affect
+  `--server`: the next `--server` start simply respawns the tray.
+- The tray's "Stop service" was the only GUI action that ran
+  `systemctl disable; systemctl stop` (`linux::uninstall_service`). It is now hidden.
+- AppImage: stays portable with no service, by design. Use the deb or rpm for managed
+  devices.
+- Not changed, for the record: `res/rustdesk.service` has no `Restart=`, so a crash of
+  the root `--service` is not restarted until reboot. This is unrelated to closing the
+  GUI.
+
+## What the user still sees
+
+- **macOS:** one admin-password prompt ("… wants to install daemon and agent") about 2 s
+  after the first launch of the app from `/Applications`. Machines that already have the
+  old broken agent plist see it once more after updating. If cancelled, it is asked again
+  at the next launch, and the card offers it meanwhile. Screen-recording, accessibility
+  and input-monitoring permissions are still needed for remote control, but the device
+  is online without them.
+- **Windows:** the first run of the `.exe` shows the install page, which starts
+  installing right away, followed by the UAC prompt. If UAC is declined or the install
+  fails, the window closes. Stock `install_me` exits the process on any outcome, so
+  leaving the page usable would need new state in the shared install path; this is a
+  known limit. Running the `.exe` again retries. `--noinstall` still runs portable.
+- **Linux:** nothing new. deb and rpm already installed and started the service.
+- **All OSes:** the tray menu only has "Open".
+
+## How to verify
+
+macOS (installed in `/Applications`):
+
+```sh
+plutil -p /Library/LaunchAgents/*_server.plist | grep -A2 ProgramArguments  # .../MacOS/GIARDAdmin
+ls -l "/Applications/GIA RD Admin.app/Contents/MacOS/"                      # that file exists
+launchctl list | grep _server                                               # PID column is a number
+pgrep -fl -- '--server'
+```
+
+Quit the app (Cmd-Q). `pgrep -fl -- '--server'` still lists the agent, and the device stays
+online in the console. Log out and in, or reboot: the agent starts again.
+
+Windows: rename nothing and run the downloaded `.exe`. The install page starts
+installing, then UAC appears. Afterwards:
+
+```powershell
+Get-Service | Where-Object DisplayName -like 'GIA RD*'   # Running, StartType Automatic
+```
+
+Close the window and the tray: the device stays online. `GIARD.exe --noinstall` still runs
+portable.
+
+Linux (deb/rpm): `systemctl is-enabled <app>` and `systemctl is-active <app>`. Close the
+window and the tray: `pgrep -fa -- '--server'` still lists the process.
+
+Tray, all OSes: the menu shows only "Open".
+
+Unit tests: `cargo test --features flutter,gia_mgmt --lib gia_agent_exe` (agent rewrite,
+`service` fallback, daemon plist untouched).
+
+## Known limits / not done here
+
+- `update.scpt`'s `kill_others` uses `pgrep -x 'RustDesk'`, which `correct_app_name`
+  turns into `pgrep -x 'GIA RD Admin'` and never matches `GIARDAdmin`. It has the same
+  exe-name mismatch, but it does not affect staying online; it is left for a separate
+  change.
+- Windows auto-install could not be compiled here (no `x86_64-pc-windows-msvc` target);
+  it was reviewed by hand against `core_main`'s existing quick-support logic.
