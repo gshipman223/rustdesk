@@ -260,6 +260,12 @@ def gen_pre_vars(args, dist_dir):
             f"{indent}<!-- The UpgradeCode must be consistent for each product. ! -->\n"
             f'{indent}<?define UpgradeCode = "{upgrade_code}" ?>\n',
         ]
+        # GIA RD (RCOS-33): an Admin MSI ("GIARDAdmin") stops and disables the service of its
+        # sibling ("GIARD"), as the Admin exe's install_me does. Same rule as
+        # gia_bg::sibling_app_name; no define (and no custom action) for any non-Admin build.
+        gia_sibling = args.app_name.replace("Admin", "").strip() if "Admin" in args.app_name else ""
+        if gia_sibling:
+            to_insert_lines.append(f'{indent}<?define GiaSibling="{gia_sibling}" ?>\n')
 
         for i, line in enumerate(to_insert_lines):
             lines.insert(index_start + i + 1, line)

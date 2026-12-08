@@ -1096,3 +1096,93 @@ LExit:
     er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
     return WcaFinalize(er);
 }
+
+// GIA RD (RCOS-33): an Admin MSI install stops and disables the sibling GIA RD client
+// service (CustomActionData = its name, e.g. "GIARD"), as the Admin exe's install_me does
+// with "sc stop" + "sc config start= disabled". The sibling product stays installed.
+// A missing or already stopped service is not an error; nothing here fails the install.
+UINT __stdcall GiaStopDisableSibling(__in MSIHANDLE hInstall)
+{
+    HRESULT hr = S_OK;
+    DWORD er = ERROR_SUCCESS;
+    LPWSTR pwzData = NULL;
+    LPWSTR pwz = NULL;
+    LPWSTR svcName = NULL;
+    SC_HANDLE hScm = NULL;
+    SC_HANDLE hSvc = NULL;
+    SERVICE_STATUS status = { 0 };
+    DWORD lastError = 0;
+
+    hr = WcaInitialize(hInstall, "GiaStopDisableSibling");
+    ExitOnFailure(hr, "Failed to initialize");
+
+    hr = WcaGetProperty(L"CustomActionData", &pwzData);
+    ExitOnFailure(hr, "failed to get CustomActionData");
+
+    pwz = pwzData;
+    hr = WcaReadStringFromCaData(&pwz, &svcName);
+    ExitOnFailure(hr, "failed to read service name from custom action data: %ls", pwz);
+
+    if (svcName == NULL || svcName[0] == L'\0') {
+        WcaLog(LOGMSG_STANDARD, "GIA sibling: no service name, nothing to do.");
+        goto LExit;
+    }
+
+    hScm = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    if (hScm == NULL) {
+        WcaLog(LOGMSG_STANDARD, "GIA sibling: OpenSCManager failed, error: %lu", GetLastError());
+        goto LExit;
+    }
+
+    hSvc = OpenServiceW(hScm, svcName, SERVICE_STOP | SERVICE_CHANGE_CONFIG | SERVICE_QUERY_STATUS);
+    if (hSvc == NULL) {
+        lastError = GetLastError();
+        if (lastError == ERROR_SERVICE_DOES_NOT_EXIST) {
+            WcaLog(LOGMSG_STANDARD, "GIA sibling: service \"%ls\" is not installed.", svcName);
+        }
+        else {
+            WcaLog(LOGMSG_STANDARD, "GIA sibling: failed to open service \"%ls\", error: %lu", svcName, lastError);
+        }
+        goto LExit;
+    }
+
+    if (ControlService(hSvc, SERVICE_CONTROL_STOP, &status)) {
+        for (int i = 0; i < 100; ++i) {
+            if (!QueryServiceStatus(hSvc, &status) || status.dwCurrentState == SERVICE_STOPPED) {
+                break;
+            }
+            Sleep(100);
+        }
+        WcaLog(LOGMSG_STANDARD, "GIA sibling: service \"%ls\" stop requested, state: %lu", svcName, status.dwCurrentState);
+    }
+    else {
+        lastError = GetLastError();
+        if (lastError == ERROR_SERVICE_NOT_ACTIVE) {
+            WcaLog(LOGMSG_STANDARD, "GIA sibling: service \"%ls\" was not running.", svcName);
+        }
+        else {
+            WcaLog(LOGMSG_STANDARD, "GIA sibling: failed to stop service \"%ls\", error: %lu", svcName, lastError);
+        }
+    }
+
+    if (ChangeServiceConfigW(hSvc, SERVICE_NO_CHANGE, SERVICE_DISABLED, SERVICE_NO_CHANGE,
+            NULL, NULL, NULL, NULL, NULL, NULL, NULL)) {
+        WcaLog(LOGMSG_STANDARD, "GIA sibling: service \"%ls\" disabled.", svcName);
+    }
+    else {
+        WcaLog(LOGMSG_STANDARD, "GIA sibling: failed to disable service \"%ls\", error: %lu", svcName, GetLastError());
+    }
+
+LExit:
+    if (hSvc) {
+        CloseServiceHandle(hSvc);
+    }
+    if (hScm) {
+        CloseServiceHandle(hScm);
+    }
+    ReleaseStr(svcName);
+    ReleaseStr(pwzData);
+
+    er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
+    return WcaFinalize(er);
+}

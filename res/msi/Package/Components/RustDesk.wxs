@@ -38,6 +38,13 @@
 		     every custom client. -->
 		<CustomAction Id="InstallPrinter.SetParam" Return="check" Property="InstallPrinter" Value="[ProductName]|[INSTALLFOLDER_INNER]" />
 		<CustomAction Id="UninstallPrinter.SetParam" Return="check" Property="UninstallPrinter" Value="[ProductName]" />
+		<?ifdef GiaSibling ?>
+		<!-- GIA RD (RCOS-33): an Admin install stops and disables the service of the GIA RD client
+		     (Fleet/Setup), as the Admin exe install (install_me: sc stop + sc config start= disabled)
+		     does. The other product stays installed. Only defined for Admin builds (preprocess.py). -->
+		<CustomAction Id="GiaStopDisableSibling" DllEntry="GiaStopDisableSibling" Impersonate="no" Execute="deferred" Return="ignore" BinaryRef="Custom_Actions_Dll" />
+		<CustomAction Id="GiaStopDisableSibling.SetParam" Return="check" Property="GiaStopDisableSibling" Value="$(var.GiaSibling)" />
+		<?endif?>
 		<InstallExecuteSequence>
 
 			<Custom Action="SetPropertyIsServiceRunning" After="InstallInitialize" Condition="Installed" />
@@ -53,6 +60,11 @@
 			<!-- (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE) means uninstalling. -->
 			<Custom Action="CreateStartService" Before="InstallFinalize" Condition="(NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
 			<Custom Action="CreateStartService.SetParam" Before="CreateStartService" Condition="(NOT (Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND (NOT STOP_SERVICE=&quot;&apos;Y&apos;&quot;) AND (NOT CC_CONNECTION_TYPE=&quot;outgoing&quot;)" />
+			<?ifdef GiaSibling ?>
+			<!-- Install, upgrade and repair, never uninstall. -->
+			<Custom Action="GiaStopDisableSibling" Before="CreateStartService" Condition="NOT REMOVE" />
+			<Custom Action="GiaStopDisableSibling.SetParam" Before="GiaStopDisableSibling" Condition="NOT REMOVE" />
+			<?endif?>
 
 			<Custom Action="CustomActionHello" Before="InstallFinalize" />
 
