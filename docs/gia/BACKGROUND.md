@@ -146,6 +146,12 @@ has its own config and key pair. hbbs keeps the public key it saw last. A client
 - **Windows sibling cleanup (Admin only).** Inside the already elevated `install_me`
   script, it runs `sc query "<sibling>" && sc stop` and then `sc config "<sibling>" start= disabled`,
   with `GIARDAdmin` → `GIARD`. Nothing is uninstalled.
+  The Admin **MSI** does the same (8 Dec 2026): `res/msi/preprocess.py` defines `GiaSibling`
+  (Admin builds only), and `RustDesk.wxs` then schedules the deferred, elevated custom action
+  `GiaStopDisableSibling` (`CustomActions.cpp`) before `CreateStartService` on install, upgrade
+  and repair, never on uninstall. It stops the sibling service and sets it to Disabled through
+  the SCM API; a missing service is logged and ignored. Fleet and Setup MSIs get no define,
+  so their MSI tables are unchanged.
 - **Linux.** Documented only: deb/rpm `postinst` can't know about the other package. To
   keep Admin's key, stop the client's service by hand:
   find its unit with `systemctl list-unit-files | grep -i -e gia -e rustdesk`, then run

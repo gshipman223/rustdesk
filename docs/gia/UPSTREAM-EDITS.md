@@ -25,6 +25,7 @@ other Rust hook below compiles out and the old code runs unchanged.
 | `src/platform/macos.rs` | +12 | `gia_sibling_plists()` passed as `install.scpt`'s 4th argument (Admin only). |
 | `src/platform/privileges_scripts/install.scpt`, `uninstall.scpt` | replaced | byte-identical to rdgen `macsvc` (quoted paths, sibling cleanup). |
 | `src/platform/windows.rs` | +15 | `gia_stop_sibling_service_cmds()` in the `install_me` script (Admin only). |
+| `res/msi/preprocess.py`, `Package/Components/RustDesk.wxs`, `CustomActions/CustomActions.cpp`, `.def` | +6, +12, +90, +1 | Admin MSI: `GiaSibling` define and deferred `GiaStopDisableSibling` custom action (stop + disable the GIARD service, as install_me). Admin only. |
 | `src/common.rs` | +1 | `crate::gia_bg::apply_network_policy()` at the end of `read_custom_client()` (NETWORK-HIDE.md, ungated). |
 | `src/core_main.rs` | +4 | `--config` refused when `gia_bg::is_network_locked()` (non-Admin). |
 | `src/platform/windows.rs` | +4 | `get_license_from_exe_name()` errors when the network is locked (non-Admin). |
